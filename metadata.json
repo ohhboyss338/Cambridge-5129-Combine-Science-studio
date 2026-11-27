@@ -1,0 +1,6 @@
+{
+  "name": "Cambridge 5129 Combined Science Studio",
+  "description": "Interactive Cambridge O Level Combined Science 5129 study platform with syllabus bullet notes, interactive mind maps, 3D Biology models, randomized 15-question timed quizzes, and class rankings.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
