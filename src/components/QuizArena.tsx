@@ -7,9 +7,11 @@ import {
   CheckCircle2,
   Clock,
   Dna,
+  Gamepad2,
   Play,
   RotateCcw,
   Send,
+  Timer,
   Trophy,
   XCircle,
   Zap,
@@ -31,6 +33,7 @@ import type {
   StudentProfile,
 } from '../types.ts';
 import { DiagramRenderer } from './DiagramRenderer.tsx';
+import { ScienceGamesHub } from './ScienceGamesHub.tsx';
 
 interface QuizArenaProps {
   student: StudentProfile;
@@ -76,6 +79,7 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
   const [section, setSection] = useState<ScienceSection>(initialSection);
   const [topicId, setTopicId] = useState<string>(initialTopicId);
   const [format, setFormat] = useState<FormatOption>('mixed');
+  const [arenaMode, setArenaMode] = useState<'exam' | 'games'>('exam');
 
   const [phase, setPhase] = useState<'setup' | 'active' | 'results'>('setup');
   const [questions, setQuestions] = useState<ClientQuizQuestion[]>([]);
@@ -236,14 +240,45 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
 
   if (phase === 'setup') {
     return (
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8 space-y-6">
-        <div className="border-b border-slate-200 pb-5">
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
-            Timed Combined Science Quiz Arena
-          </h1>
-          <p className="text-sm text-slate-600 mt-1">
-            {appSettings.questionsPerQuiz} randomized questions · {formatTimer(appSettings.quizDurationSeconds)} timer · Non-repeating pool per student · Strictly single-section (Biology, Chemistry, or Physics never mixed).
-          </p>
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+        <div className="border-b border-slate-200 pb-5 flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div>
+            <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
+              {arenaMode === 'exam' ? 'Timed Combined Science Quiz Arena' : 'Combined Science Quiz Games'}
+            </h1>
+            <p className="text-sm text-slate-600 mt-1">
+              {arenaMode === 'exam'
+                ? `${appSettings.questionsPerQuiz} randomized questions · ${formatTimer(appSettings.quizDurationSeconds)} timer · Non-repeating pool per student · Strictly single-section.`
+                : '4 interactive syllabus games covering Biology, Chemistry, and Physics without mixing sections.'}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl shrink-0">
+            <button
+              type="button"
+              onClick={() => setArenaMode('exam')}
+              className={`px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                arenaMode === 'exam'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Timer className="w-3.5 h-3.5" />
+              <span>Timed Exam Quiz</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setArenaMode('games')}
+              className={`px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                arenaMode === 'games'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Gamepad2 className="w-3.5 h-3.5" />
+              <span>Science Games (4)</span>
+            </button>
+          </div>
         </div>
 
         {appSettings.announcement && (
@@ -253,6 +288,14 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
           </div>
         )}
 
+        {arenaMode === 'games' ? (
+          <ScienceGamesHub
+            student={student}
+            appSettings={appSettings}
+            section={section}
+            onSectionChange={handleChangeSection}
+          />
+        ) : (
         <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 space-y-7">
           {/* Step 1: Strictly Separated Section */}
           <div className="space-y-3">
@@ -365,6 +408,7 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
             </button>
           </div>
         </div>
+        )}
       </div>
     );
   }

@@ -159,7 +159,7 @@ export async function signUpStudent(params: {
     throw new Error('Student name must be between 2 and 60 characters.');
   }
   if (className.length < 1 || className.length > 30) {
-    throw new Error('Please enter your class (e.g., 4 Science A, max 30 characters).');
+    throw new Error('Please enter your class (max 30 characters).');
   }
   if (email.length < 3 || email.length > 120 || !email.includes('@')) {
     throw new Error('Please enter a valid email address.');

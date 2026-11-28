@@ -273,7 +273,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated }) => {
                     required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder={role === 'teacher' ? 'e.g. Cikgu Farah' : 'e.g. Amina Rahman'}
+                    placeholder={role === 'teacher' ? 'Enter teacher name' : 'Enter student name'}
                     className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600"
                   />
                 </div>
@@ -290,7 +290,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated }) => {
                     required
                     value={className}
                     onChange={(e) => setClassName(e.target.value)}
-                    placeholder="e.g. 4 Science A"
+                    placeholder="Enter your class"
                     className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600"
                   />
                 </div>
@@ -307,7 +307,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated }) => {
                   autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder={role === 'teacher' ? 'e.g. teacher@school.edu' : 'e.g. amina@school.edu'}
+                  placeholder="Enter your email address"
                   className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600"
                 />
               </div>
