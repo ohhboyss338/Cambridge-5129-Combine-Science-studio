@@ -1,10 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { Atom, BookOpen, Box, CheckCircle2, Dna, Network, Play, Zap } from 'lucide-react';
 import { SYLLABUS_TOPICS } from '../data/syllabus.ts';
-import type { Bio3DModelId, ScienceSection, SyllabusTopic } from '../types.ts';
+import type { AppSettings, Bio3DModelId, ScienceSection, SyllabusTopic } from '../types.ts';
 import { MindMapViewer } from './MindMapViewer.tsx';
 
 interface StudyHubProps {
+  appSettings?: AppSettings;
+  isTeacher?: boolean;
   onOpen3DModel: (modelId: Bio3DModelId) => void;
   onLaunchQuiz: (section: ScienceSection, topicId: string) => void;
 }
@@ -50,7 +52,12 @@ const SECTION_META: Record<
   },
 };
 
-export const StudyHub: React.FC<StudyHubProps> = ({ onOpen3DModel, onLaunchQuiz }) => {
+export const StudyHub: React.FC<StudyHubProps> = ({
+  appSettings,
+  isTeacher = false,
+  onOpen3DModel,
+  onLaunchQuiz,
+}) => {
   const [activeSection, setActiveSection] = useState<ScienceSection>('biology');
   const sectionTopics = useMemo(
     () => SYLLABUS_TOPICS.filter((t) => t.section === activeSection),
@@ -63,6 +70,14 @@ export const StudyHub: React.FC<StudyHubProps> = ({ onOpen3DModel, onLaunchQuiz 
   const activeTopic: SyllabusTopic =
     sectionTopics.find((t) => t.id === selectedTopicId) || sectionTopics[0];
   const meta = SECTION_META[activeSection];
+
+  const isSectionQuizLocked =
+    !isTeacher &&
+    appSettings !== undefined &&
+    (!appSettings.quizzesEnabled ||
+      (activeSection === 'biology' && !appSettings.biologyEnabled) ||
+      (activeSection === 'chemistry' && !appSettings.chemistryEnabled) ||
+      (activeSection === 'physics' && !appSettings.physicsEnabled));
 
   const handleSelectSection = (section: ScienceSection) => {
     setActiveSection(section);
@@ -78,6 +93,12 @@ export const StudyHub: React.FC<StudyHubProps> = ({ onOpen3DModel, onLaunchQuiz 
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+      {appSettings?.announcement && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-sm text-amber-900">
+          <span className="font-semibold">Teacher Notice: </span>
+          <span>{appSettings.announcement}</span>
+        </div>
+      )}
       {/* Strict 3-Section Separation Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
@@ -187,11 +208,12 @@ export const StudyHub: React.FC<StudyHubProps> = ({ onOpen3DModel, onLaunchQuiz 
                 )}
                 <button
                   type="button"
+                  disabled={isSectionQuizLocked}
                   onClick={() => onLaunchQuiz(activeSection, activeTopic.id)}
-                  className={`px-3.5 py-2 rounded-lg text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${meta.buttonBg}`}
+                  className={`px-3.5 py-2 rounded-lg text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${meta.buttonBg}`}
                 >
                   <Play className="w-3.5 h-3.5" />
-                  <span>Quiz This Topic</span>
+                  <span>{isSectionQuizLocked ? 'Quiz Paused by Teacher' : 'Quiz This Topic'}</span>
                 </button>
               </div>
             </div>

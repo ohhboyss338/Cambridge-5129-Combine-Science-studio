@@ -15,17 +15,26 @@ import {
   Zap,
 } from 'lucide-react';
 import { SYLLABUS_TOPICS } from '../data/syllabus.ts';
+import {
+  buildRetryQuiz,
+  startQuizSession,
+  submitQuizSession,
+} from '../services/quizService.ts';
+import { DEFAULT_APP_SETTINGS } from '../services/adminService.ts';
 import type {
+  AppSettings,
   ClientQuizQuestion,
   GradedQuestionResult,
   QuestionFormat,
   ScienceSection,
   StudentAnswerValue,
+  StudentProfile,
 } from '../types.ts';
 import { DiagramRenderer } from './DiagramRenderer.tsx';
 
 interface QuizArenaProps {
-  token: string;
+  student: StudentProfile;
+  appSettings?: AppSettings;
   initialSection?: ScienceSection;
   initialTopicId?: string;
   onOpenRankings: () => void;
@@ -58,7 +67,8 @@ const FORMAT_LABELS: Record<FormatOption, string> = {
 };
 
 export const QuizArena: React.FC<QuizArenaProps> = ({
-  token,
+  student,
+  appSettings = DEFAULT_APP_SETTINGS,
   initialSection = 'biology',
   initialTopicId = 'all',
   onOpenRankings,
@@ -72,11 +82,20 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
   const [currentIdx, setCurrentIdx] = useState(0);
   const [answers, setAnswers] = useState<Record<string, StudentAnswerValue>>({});
   const [activePin, setActivePin] = useState<number | null>(1);
-  const [secondsLeft, setSecondsLeft] = useState(300);
+  const [secondsLeft, setSecondsLeft] = useState(appSettings.quizDurationSeconds);
+  const [activeDuration, setActiveDuration] = useState(appSettings.quizDurationSeconds);
   const [isRetry, setIsRetry] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [resultData, setResultData] = useState<QuizResultPayload | null>(null);
+
+  const isTeacher = student.role === 'teacher';
+  const isSectionDisabledForStudent =
+    !isTeacher &&
+    (!appSettings.quizzesEnabled ||
+      (section === 'biology' && !appSettings.biologyEnabled) ||
+      (section === 'chemistry' && !appSettings.chemistryEnabled) ||
+      (section === 'physics' && !appSettings.physicsEnabled));
 
   const submittingRef = useRef(false);
 
@@ -104,41 +123,28 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
     setLoading(true);
     setError('');
     try {
-      const elapsedSeconds = Math.max(1, 300 - secondsLeft);
-      const res = await fetch('/api/quiz/submit', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          section,
-          topicId,
-          format,
-          questionIds: questions.map((q) => q.id),
-          answers,
-          elapsedSeconds,
-          isRetry,
-        }),
+      const elapsedSeconds = Math.max(1, activeDuration - secondsLeft);
+      const data = await submitQuizSession({
+        student,
+        section,
+        topicId,
+        format,
+        questionIds: questions.map((q) => q.id),
+        answers,
+        elapsedSeconds,
+        isRetry,
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || 'Failed to submit quiz.');
-        submittingRef.current = false;
-        setLoading(false);
-        return;
-      }
       setResultData(data);
       setPhase('results');
     } catch {
-      setError('Network error while grading quiz.');
+      setError('Unable to save your quiz score to Firestore. Please check your connection and try again.');
     } finally {
       submittingRef.current = false;
       setLoading(false);
     }
   };
 
-  // 5-minute countdown timer during active quiz
+  // Countdown timer during active quiz
   useEffect(() => {
     if (phase !== 'active') return;
     const interval = window.setInterval(() => {
@@ -161,66 +167,54 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
   }, [phase, secondsLeft]);
 
   const startQuiz = async () => {
+    if (isSectionDisabledForStudent) {
+      setError('This quiz section is currently paused by your teacher.');
+      return;
+    }
     setLoading(true);
     setError('');
     try {
-      const params = new URLSearchParams({ section, topicId, format });
-      const res = await fetch(`/api/quiz/start?${params.toString()}`, {
-        headers: { Authorization: `Bearer ${token}` },
+      const data = await startQuizSession({
+        studentId: student.id,
+        section,
+        topicId,
+        format,
+        questionCount: appSettings.questionsPerQuiz,
+        durationSeconds: appSettings.quizDurationSeconds,
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || 'Could not load quiz questions.');
-        setLoading(false);
-        return;
-      }
       setQuestions(data.questions || []);
       setCurrentIdx(0);
       setAnswers({});
       setActivePin(1);
-      setSecondsLeft(data.durationSeconds || 300);
+      setActiveDuration(data.durationSeconds || appSettings.quizDurationSeconds);
+      setSecondsLeft(data.durationSeconds || appSettings.quizDurationSeconds);
       setIsRetry(false);
       setResultData(null);
       setPhase('active');
     } catch {
-      setError('Unable to reach server to start quiz.');
+      setError('Unable to load quiz questions. Please check your connection and try again.');
     } finally {
       setLoading(false);
     }
   };
 
-  const retryWrongQuestions = async () => {
+  const retryWrongQuestions = () => {
     if (!resultData || resultData.wrongQuestionIds.length === 0) return;
-    setLoading(true);
     setError('');
-    try {
-      const res = await fetch('/api/quiz/retry', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ questionIds: resultData.wrongQuestionIds }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || 'Unable to load retry questions.');
-        setLoading(false);
-        return;
-      }
-      setQuestions(data.questions || []);
-      setCurrentIdx(0);
-      setAnswers({});
-      setActivePin(1);
-      setSecondsLeft(data.durationSeconds || 300);
-      setIsRetry(true);
-      setResultData(null);
-      setPhase('active');
-    } catch {
-      setError('Unable to reach server for retry.');
-    } finally {
-      setLoading(false);
+    const data = buildRetryQuiz(resultData.wrongQuestionIds, appSettings.quizDurationSeconds);
+    if (data.questions.length === 0) {
+      setError('No valid wrong questions found for retry.');
+      return;
     }
+    setQuestions(data.questions);
+    setCurrentIdx(0);
+    setAnswers({});
+    setActivePin(1);
+    setActiveDuration(data.durationSeconds || appSettings.quizDurationSeconds);
+    setSecondsLeft(data.durationSeconds || appSettings.quizDurationSeconds);
+    setIsRetry(true);
+    setResultData(null);
+    setPhase('active');
   };
 
   const isQuestionAnswered = (q: ClientQuizQuestion): boolean => {
@@ -248,9 +242,16 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
             Timed Combined Science Quiz Arena
           </h1>
           <p className="text-sm text-slate-600 mt-1">
-            15 randomized questions · 5:00 timer · Non-repeating pool per student · Strictly single-section (Biology, Chemistry, or Physics never mixed).
+            {appSettings.questionsPerQuiz} randomized questions · {formatTimer(appSettings.quizDurationSeconds)} timer · Non-repeating pool per student · Strictly single-section (Biology, Chemistry, or Physics never mixed).
           </p>
         </div>
+
+        {appSettings.announcement && (
+          <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-sm text-amber-900">
+            <span className="font-semibold">Teacher Notice: </span>
+            <span>{appSettings.announcement}</span>
+          </div>
+        )}
 
         <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 space-y-7">
           {/* Step 1: Strictly Separated Section */}
@@ -350,11 +351,17 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
             <button
               type="button"
               onClick={startQuiz}
-              disabled={loading}
-              className="px-6 py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
+              disabled={loading || isSectionDisabledForStudent}
+              className="px-6 py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
             >
               <Play className="w-4 h-4" />
-              <span>{loading ? 'Preparing Quiz...' : 'Start 15-Question Quiz (5:00)'}</span>
+              <span>
+                {isSectionDisabledForStudent
+                  ? 'Quiz Paused by Teacher'
+                  : loading
+                    ? 'Preparing Quiz...'
+                    : `Start ${appSettings.questionsPerQuiz}-Question Quiz (${formatTimer(appSettings.quizDurationSeconds)})`}
+              </span>
             </button>
           </div>
         </div>
@@ -670,7 +677,7 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          {resultData.wrongQuestionIds.length > 0 && (
+          {resultData.wrongQuestionIds.length > 0 && (appSettings.allowRetry || isTeacher) && (
             <button
               type="button"
               onClick={retryWrongQuestions}

@@ -1,0 +1,179 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function isValidSeenList(listVal) {
+      return listVal is list
+        && listVal.size() <= 300
+        && (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() >= 1 && listVal[0].size() <= 64));
+    }
+
+    function isValidStudentProfile(data, studentId) {
+      return data.keys().hasAll(['uid', 'name', 'className', 'email', 'seenQuestionIds', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'className', 'email', 'seenQuestionIds', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == studentId
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 60
+        && data.className is string && data.className.size() >= 1 && data.className.size() <= 30
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && isValidSeenList(data.seenQuestionIds)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminProfile(data, adminId) {
+      return data.keys().hasAll(['uid', 'name', 'email', 'role', 'inviteCode', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'email', 'role', 'inviteCode', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == adminId
+        && data.uid == request.auth.uid
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 60
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && data.role == 'teacher_admin'
+        && data.inviteCode is string && data.inviteCode == 'Soasc234'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQuizAttempt(data) {
+      return data.keys().hasAll([
+        'studentId', 'studentName', 'className', 'section', 'topicId',
+        'format', 'score', 'total', 'percentage', 'elapsedSeconds', 'createdAt'
+      ])
+        && data.keys().hasOnly([
+          'studentId', 'studentName', 'className', 'section', 'topicId',
+          'format', 'score', 'total', 'percentage', 'elapsedSeconds', 'createdAt'
+        ])
+        && isValidId(data.studentId)
+        && data.studentId == request.auth.uid
+        && data.studentName is string && data.studentName.size() >= 2 && data.studentName.size() <= 60
+        && data.className is string && data.className.size() >= 1 && data.className.size() <= 30
+        && data.section in ['biology', 'chemistry', 'physics']
+        && data.topicId is string && data.topicId.size() >= 1 && data.topicId.size() <= 32
+        && data.format in ['mixed', 'mcq', 'fill', 'matching', 'labelling']
+        && data.score is int && data.score >= 0 && data.score <= 15
+        && data.total is int && data.total >= 1 && data.total <= 15
+        && data.score <= data.total
+        && data.percentage is int && data.percentage >= 0 && data.percentage <= 100
+        && data.elapsedSeconds is int && data.elapsedSeconds >= 0 && data.elapsedSeconds <= 600
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAppSettings(data) {
+      return data.keys().hasAll([
+        'quizDurationSeconds', 'questionsPerQuiz', 'biologyEnabled', 'chemistryEnabled',
+        'physicsEnabled', 'quizzesEnabled', 'allowRetry', 'showRankings',
+        'announcement', 'updatedBy', 'updatedAt'
+      ])
+        && data.keys().hasOnly([
+          'quizDurationSeconds', 'questionsPerQuiz', 'biologyEnabled', 'chemistryEnabled',
+          'physicsEnabled', 'quizzesEnabled', 'allowRetry', 'showRankings',
+          'announcement', 'updatedBy', 'updatedAt'
+        ])
+        && data.quizDurationSeconds is int && data.quizDurationSeconds >= 60 && data.quizDurationSeconds <= 600
+        && data.questionsPerQuiz is int && data.questionsPerQuiz >= 5 && data.questionsPerQuiz <= 15
+        && data.biologyEnabled is bool
+        && data.chemistryEnabled is bool
+        && data.physicsEnabled is bool
+        && data.quizzesEnabled is bool
+        && data.allowRetry is bool
+        && data.showRankings is bool
+        && data.announcement is string && data.announcement.size() <= 280
+        && isValidId(data.updatedBy) && data.updatedBy == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin() && resource.data.uid >= '';
+      allow create: if isValidId(adminId)
+        && isOwner(adminId)
+        && isValidAdminProfile(incoming(), adminId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /students/{studentId} {
+      allow get: if isValidId(studentId) && (isOwner(studentId) || isAdmin());
+      allow list: if isAdmin() && resource.data.className >= '';
+      allow create: if isValidId(studentId)
+        && isOwner(studentId)
+        && isValidStudentProfile(incoming(), studentId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(studentId)
+        && isValidStudentProfile(incoming(), studentId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'className', 'seenQuestionIds', 'updatedAt'])) ||
+          (isOwner(studentId) && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['seenQuestionIds', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'className', 'updatedAt'])
+          ))
+        );
+      allow delete: if isValidId(studentId) && isAdmin();
+    }
+
+    match /attempts/{attemptId} {
+      allow get: if isValidId(attemptId) && isSignedIn() && existing().studentId is string;
+      allow list: if isSignedIn() && resource.data.total >= 1;
+      allow create: if isValidId(attemptId)
+        && isSignedIn()
+        && isValidQuizAttempt(incoming())
+        && incoming().createdAt == request.time
+        && (exists(/databases/$(database)/documents/students/$(request.auth.uid)) || isAdmin());
+      allow update: if false;
+      allow delete: if isValidId(attemptId) && isAdmin();
+    }
+
+    match /appSettings/{settingId} {
+      allow get: if isValidId(settingId) && isSignedIn();
+      allow list: if false;
+      allow create: if isValidId(settingId)
+        && isAdmin()
+        && isValidAppSettings(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(settingId)
+        && isAdmin()
+        && isValidAppSettings(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'quizDurationSeconds', 'questionsPerQuiz', 'biologyEnabled', 'chemistryEnabled',
+          'physicsEnabled', 'quizzesEnabled', 'allowRetry', 'showRankings',
+          'announcement', 'updatedBy', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+  }
+}

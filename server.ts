@@ -264,6 +264,7 @@ async function startServer() {
       id: crypto.randomUUID(),
       name,
       className,
+      role: 'student',
       createdAt: new Date().toISOString(),
       passcodeHash: passcode.length > 0 ? hashPasscode(passcode) : undefined,
       seenQuestionIds: [],
@@ -279,6 +280,7 @@ async function startServer() {
         id: student.id,
         name: student.name,
         className: student.className,
+        role: student.role || 'student',
         createdAt: student.createdAt,
       },
     });
@@ -318,6 +320,7 @@ async function startServer() {
         id: student.id,
         name: student.name,
         className: student.className,
+        role: student.role || 'student',
         createdAt: student.createdAt,
       },
     });
@@ -335,6 +338,7 @@ async function startServer() {
         id: student.id,
         name: student.name,
         className: student.className,
+        role: student.role || 'student',
         createdAt: student.createdAt,
       },
     });

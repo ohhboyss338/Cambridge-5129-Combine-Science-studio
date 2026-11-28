@@ -1,41 +1,84 @@
 import React, { useState } from 'react';
-import { ArrowRight, Atom, BookOpen, Dna, Trophy, Zap } from 'lucide-react';
-import type { StudentProfile } from '../types.ts';
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  Atom,
+  BookOpen,
+  CheckCircle2,
+  Dna,
+  GraduationCap,
+  Mail,
+  ShieldCheck,
+  Trophy,
+  Zap,
+} from 'lucide-react';
+import {
+  loginStudent,
+  loginTeacher,
+  mapFirebaseAuthError,
+  sendPasswordReset,
+  signUpStudent,
+  signUpTeacher,
+} from '../services/authService.ts';
+import type { StudentProfile, UserRole } from '../types.ts';
 
 interface AuthGateProps {
-  onAuthenticated: (token: string, student: StudentProfile) => void;
+  onAuthenticated: (profile: StudentProfile) => void;
 }
 
 export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated }) => {
-  const [mode, setMode] = useState<'signup' | 'login'>('signup');
+  const [role, setRole] = useState<UserRole>('student');
+  const [mode, setMode] = useState<'signup' | 'login' | 'reset'>('signup');
   const [name, setName] = useState('');
   const [className, setClassName] = useState('');
-  const [passcode, setPasscode] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [teacherCode, setTeacherCode] = useState('');
   const [error, setError] = useState('');
+  const [resetSuccess, setResetSuccess] = useState('');
   const [loading, setLoading] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setResetSuccess('');
     setLoading(true);
     try {
-      const endpoint = mode === 'signup' ? '/api/auth/signup' : '/api/auth/login';
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, className, passcode }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || 'Authentication failed. Please check your details.');
-        setLoading(false);
+      if (mode === 'reset') {
+        const targetEmail = email.trim();
+        await sendPasswordReset(targetEmail);
+        setResetSuccess(
+          `Password reset email sent to ${targetEmail}. Please check your inbox and spam folder, follow the link to set a new password, then return here to log in.`
+        );
         return;
       }
-      onAuthenticated(data.token, data.student);
-    } catch {
-      setError('Unable to reach the server. Please try again.');
+
+      let profile: StudentProfile;
+      if (role === 'teacher') {
+        profile =
+          mode === 'signup'
+            ? await signUpTeacher({ name, email, password, teacherCode })
+            : await loginTeacher({ email, password, teacherCode });
+      } else {
+        profile =
+          mode === 'signup'
+            ? await signUpStudent({ name, className, email, password })
+            : await loginStudent({ email, password });
+      }
+      onAuthenticated(profile);
+    } catch (err) {
+      setError(mapFirebaseAuthError(err));
+    } finally {
       setLoading(false);
     }
+  };
+
+  const handleRoleChange = (nextRole: UserRole) => {
+    setRole(nextRole);
+    setError('');
+    setResetSuccess('');
+    setTeacherCode('');
   };
 
   return (
@@ -53,7 +96,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated }) => {
             <span>Biology, Chemistry & Physics</span>
           </div>
           <span className="text-xs font-medium text-emerald-700 whitespace-nowrap shrink-0">
-            Student Portal
+            {role === 'teacher' ? 'Teacher Admin Portal' : 'Student Portal'}
           </span>
         </div>
       </header>
@@ -130,114 +173,270 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated }) => {
           </div>
         </div>
 
-        {/* Right column: Sign Up / Log In Form */}
+        {/* Right column: Role Switcher + Sign Up / Log In Form */}
         <div className="lg:col-span-5 flex flex-col justify-center">
           <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm">
+            {/* Role Toggle: Student (No Code) vs Teacher (Admin Code Required) */}
+            <div className="grid grid-cols-2 gap-2 mb-4">
+              <button
+                type="button"
+                onClick={() => handleRoleChange('student')}
+                className={`py-2.5 px-3 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                  role === 'student'
+                    ? 'border-emerald-600 bg-emerald-50 text-emerald-900'
+                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <GraduationCap className="w-4 h-4" />
+                <span>Student</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleRoleChange('teacher')}
+                className={`py-2.5 px-3 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                  role === 'teacher'
+                    ? 'border-slate-900 bg-slate-900 text-white'
+                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>Teacher (Admin)</span>
+              </button>
+            </div>
+
+            {/* Auth Mode Toggle: Sign Up vs Log In */}
             <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg mb-6">
               <button
                 type="button"
                 onClick={() => {
                   setMode('signup');
                   setError('');
+                  setResetSuccess('');
                 }}
-                className={`flex-1 py-2 px-4 text-sm font-medium rounded-md transition-colors whitespace-nowrap ${
+                className={`flex-1 py-2 px-4 text-sm font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                   mode === 'signup'
                     ? 'bg-white text-slate-900 shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Student Sign Up
+                {role === 'teacher' ? 'Teacher Sign Up' : 'Student Sign Up'}
               </button>
               <button
                 type="button"
                 onClick={() => {
                   setMode('login');
                   setError('');
+                  setResetSuccess('');
                 }}
-                className={`flex-1 py-2 px-4 text-sm font-medium rounded-md transition-colors whitespace-nowrap ${
-                  mode === 'login'
+                className={`flex-1 py-2 px-4 text-sm font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                  mode === 'login' || mode === 'reset'
                     ? 'bg-white text-slate-900 shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Log In
+                {role === 'teacher' ? 'Teacher Log In' : 'Log In'}
               </button>
             </div>
 
             <div className="mb-6">
               <h2 className="font-display text-2xl font-bold text-slate-900">
-                {mode === 'signup' ? 'Create Your Student Profile' : 'Welcome Back'}
+                {mode === 'reset'
+                  ? 'Reset Your Password'
+                  : role === 'teacher'
+                    ? mode === 'signup'
+                      ? 'Register Teacher Admin'
+                      : 'Teacher Admin Sign In'
+                    : mode === 'signup'
+                      ? 'Create Your Student Profile'
+                      : 'Welcome Back'}
               </h2>
               <p className="text-sm text-slate-500 mt-1">
-                {mode === 'signup'
-                  ? 'Register with your name and class to track quiz history and appear on class rankings.'
-                  : 'Enter your registered student name and class to continue.'}
+                {mode === 'reset'
+                  ? 'Enter your registered email address to receive a password reset link.'
+                  : role === 'teacher'
+                    ? 'Enter your teacher credentials and admin access code to manage students, quizzes, and app controls.'
+                    : mode === 'signup'
+                      ? 'Register with your name, class, email, and password to track quiz history and class rankings.'
+                      : 'Sign in with your registered student email and password to continue.'}
               </p>
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-4">
+              {mode === 'signup' && (
+                <div>
+                  <label htmlFor="account-name" className="block text-sm font-medium text-slate-700 mb-1.5">
+                    {role === 'teacher' ? 'Teacher Name' : 'Student Name'}
+                  </label>
+                  <input
+                    id="account-name"
+                    type="text"
+                    required
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder={role === 'teacher' ? 'e.g. Cikgu Farah' : 'e.g. Amina Rahman'}
+                    className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600"
+                  />
+                </div>
+              )}
+
+              {role === 'student' && mode === 'signup' && (
+                <div>
+                  <label htmlFor="student-class" className="block text-sm font-medium text-slate-700 mb-1.5">
+                    Class
+                  </label>
+                  <input
+                    id="student-class"
+                    type="text"
+                    required
+                    value={className}
+                    onChange={(e) => setClassName(e.target.value)}
+                    placeholder="e.g. 4 Science A"
+                    className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600"
+                  />
+                </div>
+              )}
+
               <div>
-                <label htmlFor="student-name" className="block text-sm font-medium text-slate-700 mb-1.5">
-                  Student Name
+                <label htmlFor="account-email" className="block text-sm font-medium text-slate-700 mb-1.5">
+                  Email Address
                 </label>
                 <input
-                  id="student-name"
-                  type="text"
+                  id="account-email"
+                  type="email"
                   required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. Amina Rahman"
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder={role === 'teacher' ? 'e.g. teacher@school.edu' : 'e.g. amina@school.edu'}
                   className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600"
                 />
               </div>
 
-              <div>
-                <label htmlFor="student-class" className="block text-sm font-medium text-slate-700 mb-1.5">
-                  Class
-                </label>
-                <input
-                  id="student-class"
-                  type="text"
-                  required
-                  value={className}
-                  onChange={(e) => setClassName(e.target.value)}
-                  placeholder="e.g. 4 Science A"
-                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600"
-                />
-              </div>
+              {mode !== 'reset' && (
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label htmlFor="account-password" className="block text-sm font-medium text-slate-700">
+                      Password
+                    </label>
+                    {mode === 'login' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMode('reset');
+                          setError('');
+                          setResetSuccess('');
+                        }}
+                        className="text-xs font-medium text-emerald-700 hover:text-emerald-800 hover:underline cursor-pointer"
+                      >
+                        Forgot password?
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    id="account-password"
+                    type="password"
+                    required
+                    minLength={6}
+                    autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder={mode === 'signup' ? 'At least 6 characters' : 'Enter your password'}
+                    className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600"
+                  />
+                </div>
+              )}
 
-              <div>
-                <label htmlFor="student-passcode" className="block text-sm font-medium text-slate-700 mb-1.5">
-                  Passcode <span className="text-slate-400 font-normal">(Optional)</span>
-                </label>
-                <input
-                  id="student-passcode"
-                  type="password"
-                  value={passcode}
-                  onChange={(e) => setPasscode(e.target.value)}
-                  placeholder={mode === 'signup' ? 'Optional 4+ character PIN' : 'Enter PIN if you set one'}
-                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600"
-                />
-              </div>
+              {role === 'teacher' && mode !== 'reset' && (
+                <div>
+                  <label htmlFor="teacher-code" className="block text-sm font-medium text-slate-700 mb-1.5">
+                    Teacher Access Code
+                  </label>
+                  <input
+                    id="teacher-code"
+                    type="password"
+                    required
+                    value={teacherCode}
+                    onChange={(e) => setTeacherCode(e.target.value)}
+                    placeholder="Enter teacher admin code"
+                    className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900 focus:border-slate-900"
+                  />
+                </div>
+              )}
+
+              {resetSuccess && (
+                <div
+                  role="status"
+                  className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-start gap-2"
+                >
+                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-700" />
+                  <span>{resetSuccess}</span>
+                </div>
+              )}
 
               {error && (
-                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
-                  {error}
+                <div
+                  role="alert"
+                  className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 flex items-start gap-2"
+                >
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{error}</span>
                 </div>
               )}
 
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-2.5 px-4 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-sm font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                className={`w-full py-2.5 px-4 disabled:opacity-60 text-white text-sm font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer ${
+                  role === 'teacher'
+                    ? 'bg-slate-900 hover:bg-slate-800'
+                    : 'bg-emerald-700 hover:bg-emerald-800'
+                }`}
               >
-                <span>{loading ? 'Please wait...' : mode === 'signup' ? 'Sign Up & Enter Studio' : 'Log In to Studio'}</span>
-                <ArrowRight className="w-4 h-4" />
+                {mode === 'reset' ? (
+                  <>
+                    <Mail className="w-4 h-4" />
+                    <span>{loading ? 'Sending reset link...' : 'Send Password Reset Email'}</span>
+                  </>
+                ) : (
+                  <>
+                    <span>
+                      {loading
+                        ? 'Please wait...'
+                        : role === 'teacher'
+                          ? mode === 'signup'
+                            ? 'Create Teacher Admin Account'
+                            : 'Log In as Teacher Admin'
+                          : mode === 'signup'
+                            ? 'Sign Up & Enter Studio'
+                            : 'Log In to Studio'}
+                    </span>
+                    <ArrowRight className="w-4 h-4" />
+                  </>
+                )}
               </button>
+
+              {mode === 'reset' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('login');
+                    setError('');
+                    setResetSuccess('');
+                  }}
+                  className="w-full py-2 px-4 text-xs font-medium text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Back to {role === 'teacher' ? 'Teacher Log In' : 'Log In'}</span>
+                </button>
+              )}
             </form>
 
             <p className="text-xs text-slate-500 mt-5 text-center">
-              Your scores are ranked per topic and overall using your Student Name and Class.
+              {mode === 'reset'
+                ? 'You will receive a secure Firebase password reset link by email.'
+                : role === 'teacher'
+                  ? 'Teacher Admin accounts require the verified teacher code and unlock app controls.'
+                  : 'Students sign up and log in with email and password — no access code needed.'}
             </p>
           </div>
         </div>

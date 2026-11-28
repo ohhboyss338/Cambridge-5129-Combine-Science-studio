@@ -131,11 +131,28 @@ export interface GradedQuestionResult {
   explanation: string;
 }
 
+export type UserRole = 'student' | 'teacher';
+
 export interface StudentProfile {
   id: string;
   name: string;
   className: string;
+  email?: string;
+  role: UserRole;
   createdAt: string;
+}
+
+export interface AppSettings {
+  quizDurationSeconds: number;
+  questionsPerQuiz: number;
+  biologyEnabled: boolean;
+  chemistryEnabled: boolean;
+  physicsEnabled: boolean;
+  quizzesEnabled: boolean;
+  allowRetry: boolean;
+  showRankings: boolean;
+  announcement: string;
+  updatedBy?: string;
 }
 
 export interface RankingEntry {

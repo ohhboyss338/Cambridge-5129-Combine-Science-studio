@@ -1,0 +1,227 @@
+{
+  "entities": {
+    "StudentProfile": {
+      "title": "StudentProfile",
+      "description": "Authenticated Cambridge 5129 student profile containing personal email, display name, class, and unseen-question history.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "className": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "seenQuestionIds": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "name", "className", "email", "seenQuestionIds", "createdAt", "updatedAt"]
+    },
+    "AdminProfile": {
+      "title": "AdminProfile",
+      "description": "Teacher administrator profile verified by the teacher registration code.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["teacher_admin"]
+        },
+        "inviteCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "name", "email", "role", "inviteCode", "createdAt", "updatedAt"]
+    },
+    "QuizAttempt": {
+      "title": "QuizAttempt",
+      "description": "Completed timed quiz attempt record used for per-topic, per-section, and overall student rankings.",
+      "type": "object",
+      "properties": {
+        "studentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "className": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "section": {
+          "type": "string",
+          "enum": ["biology", "chemistry", "physics"]
+        },
+        "topicId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "format": {
+          "type": "string",
+          "enum": ["mixed", "mcq", "fill", "matching", "labelling"]
+        },
+        "score": {
+          "type": "integer"
+        },
+        "total": {
+          "type": "integer"
+        },
+        "percentage": {
+          "type": "integer"
+        },
+        "elapsedSeconds": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "studentId",
+        "studentName",
+        "className",
+        "section",
+        "topicId",
+        "format",
+        "score",
+        "total",
+        "percentage",
+        "elapsedSeconds",
+        "createdAt"
+      ]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Teacher-controlled global studio settings governing quiz duration, question count, enabled sections, retries, rankings, and announcements.",
+      "type": "object",
+      "properties": {
+        "quizDurationSeconds": {
+          "type": "integer"
+        },
+        "questionsPerQuiz": {
+          "type": "integer"
+        },
+        "biologyEnabled": {
+          "type": "boolean"
+        },
+        "chemistryEnabled": {
+          "type": "boolean"
+        },
+        "physicsEnabled": {
+          "type": "boolean"
+        },
+        "quizzesEnabled": {
+          "type": "boolean"
+        },
+        "allowRetry": {
+          "type": "boolean"
+        },
+        "showRankings": {
+          "type": "boolean"
+        },
+        "announcement": {
+          "type": "string",
+          "maxLength": 280
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "quizDurationSeconds",
+        "questionsPerQuiz",
+        "biologyEnabled",
+        "chemistryEnabled",
+        "physicsEnabled",
+        "quizzesEnabled",
+        "allowRetry",
+        "showRankings",
+        "announcement",
+        "updatedBy",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/students/{studentId}": {
+      "schema": { "$ref": "#/entities/StudentProfile" },
+      "description": "Student profile documents readable/editable by the owner student or a verified Teacher Admin."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminProfile" },
+      "description": "Teacher administrator documents created with valid teacher access code."
+    },
+    "/attempts/{attemptId}": {
+      "schema": { "$ref": "#/entities/QuizAttempt" },
+      "description": "Quiz attempt records used for rankings, deletable only by Teacher Admins."
+    },
+    "/appSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/AppSettings" },
+      "description": "Global application configuration controlled exclusively by Teacher Admins."
+    }
+  }
+}

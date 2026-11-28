@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Award, Medal, Trophy } from 'lucide-react';
-import type { RankingEntry, ScienceSection, StudentProfile } from '../types.ts';
+import { Award, Lock, Medal, Trophy } from 'lucide-react';
+import { fetchRankingsFromFirestore } from '../services/quizService.ts';
+import type { AppSettings, RankingEntry, ScienceSection, StudentProfile } from '../types.ts';
 
 interface RankingsBoardProps {
   currentStudent: StudentProfile;
+  appSettings?: AppSettings;
 }
 
 type RankingScope = 'overall' | ScienceSection | 'topic';
@@ -21,7 +23,7 @@ function formatTime(sec: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-export const RankingsBoard: React.FC<RankingsBoardProps> = ({ currentStudent }) => {
+export const RankingsBoard: React.FC<RankingsBoardProps> = ({ currentStudent, appSettings }) => {
   const [scope, setScope] = useState<RankingScope>('overall');
   const [topicId, setTopicId] = useState<string>('bio-1');
   const [classFilter, setClassFilter] = useState<string>('all');
@@ -29,27 +31,35 @@ export const RankingsBoard: React.FC<RankingsBoardProps> = ({ currentStudent }) 
   const [topics, setTopics] = useState<TopicOption[]>([]);
   const [rankings, setRankings] = useState<RankingEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const hiddenForStudent =
+    appSettings !== undefined && !appSettings.showRankings && currentStudent.role !== 'teacher';
 
   useEffect(() => {
+    if (hiddenForStudent) {
+      setLoading(false);
+      return;
+    }
     let active = true;
     const fetchRankings = async () => {
       setLoading(true);
+      setError('');
       try {
-        const params = new URLSearchParams({
+        const data = await fetchRankingsFromFirestore({
           scope,
+          topicId: scope === 'topic' ? topicId : undefined,
           classFilter,
         });
-        if (scope === 'topic') {
-          params.set('topicId', topicId);
-        }
-        const res = await fetch(`/api/rankings?${params.toString()}`);
-        const data = await res.json();
         if (!active) return;
         setClasses(data.classes || []);
         setTopics(data.topics || []);
         setRankings(data.rankings || []);
       } catch {
-        if (active) setRankings([]);
+        if (active) {
+          setRankings([]);
+          setError('Unable to load rankings right now. Please try refreshing.');
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -58,7 +68,23 @@ export const RankingsBoard: React.FC<RankingsBoardProps> = ({ currentStudent }) 
     return () => {
       active = false;
     };
-  }, [scope, topicId, classFilter]);
+  }, [scope, topicId, classFilter, hiddenForStudent]);
+
+  if (hiddenForStudent) {
+    return (
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 py-12">
+        <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-3">
+          <Lock className="w-8 h-8 text-slate-400 mx-auto" />
+          <h1 className="font-display text-xl font-bold text-slate-900">
+            Class Rankings Currently Hidden
+          </h1>
+          <p className="text-sm text-slate-600">
+            Your Teacher Admin has temporarily hidden the student leaderboard.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-6">
@@ -144,6 +170,11 @@ export const RankingsBoard: React.FC<RankingsBoardProps> = ({ currentStudent }) 
         {loading ? (
           <div className="p-12 text-center text-sm text-slate-500">
             Loading rankings...
+          </div>
+        ) : error ? (
+          <div className="p-12 text-center space-y-2">
+            <Award className="w-8 h-8 text-red-300 mx-auto" />
+            <p className="text-sm font-semibold text-red-700">{error}</p>
           </div>
         ) : rankings.length === 0 ? (
           <div className="p-12 text-center space-y-2">
