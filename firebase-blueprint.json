@@ -30,6 +30,9 @@
         "seenQuestionIds": {
           "type": "array"
         },
+        "readTopicIds": {
+          "type": "array"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -150,46 +153,25 @@
     },
     "AppSettings": {
       "title": "AppSettings",
-      "description": "Teacher-controlled global studio settings governing quiz duration, question count, enabled sections, retries, rankings, and announcements.",
+      "description": "Teacher-controlled global studio settings governing all studio modules, quiz duration, question count, enabled sections, retries, rankings, and announcements.",
       "type": "object",
       "properties": {
-        "quizDurationSeconds": {
-          "type": "integer"
-        },
-        "questionsPerQuiz": {
-          "type": "integer"
-        },
-        "biologyEnabled": {
-          "type": "boolean"
-        },
-        "chemistryEnabled": {
-          "type": "boolean"
-        },
-        "physicsEnabled": {
-          "type": "boolean"
-        },
-        "quizzesEnabled": {
-          "type": "boolean"
-        },
-        "allowRetry": {
-          "type": "boolean"
-        },
-        "showRankings": {
-          "type": "boolean"
-        },
-        "announcement": {
-          "type": "string",
-          "maxLength": 280
-        },
-        "updatedBy": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "quizDurationSeconds": { "type": "integer" },
+        "questionsPerQuiz": { "type": "integer" },
+        "secondsPer10Questions": { "type": "integer" },
+        "requireNotesBeforeQuiz": { "type": "boolean" },
+        "biologyEnabled": { "type": "boolean" },
+        "chemistryEnabled": { "type": "boolean" },
+        "physicsEnabled": { "type": "boolean" },
+        "quizzesEnabled": { "type": "boolean" },
+        "gamesEnabled": { "type": "boolean" },
+        "studyHubEnabled": { "type": "boolean" },
+        "bio3dEnabled": { "type": "boolean" },
+        "allowRetry": { "type": "boolean" },
+        "showRankings": { "type": "boolean" },
+        "announcement": { "type": "string", "maxLength": 280 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
         "quizDurationSeconds",
@@ -198,9 +180,57 @@
         "chemistryEnabled",
         "physicsEnabled",
         "quizzesEnabled",
+        "gamesEnabled",
+        "studyHubEnabled",
+        "bio3dEnabled",
         "allowRetry",
         "showRankings",
         "announcement",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "QuestionEntry": {
+      "title": "QuestionEntry",
+      "description": "Teacher-modified or custom-authored Cambridge 5129 quiz question stored in Firestore.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "section": { "type": "string", "enum": ["biology", "chemistry", "physics"] },
+        "topicId": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "topicTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "format": { "type": "string", "enum": ["mcq", "fill", "matching", "labelling"] },
+        "prompt": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "explanation": { "type": "string", "minLength": 1, "maxLength": 800 },
+        "disabled": { "type": "boolean" },
+        "isCustom": { "type": "boolean" },
+        "diagramType": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "diagramCaption": { "type": "string", "maxLength": 240 },
+        "diagramImageUrl": { "type": "string", "maxLength": 400 },
+        "options": { "type": "array" },
+        "correctOption": { "type": "string", "maxLength": 240 },
+        "blankSentence": { "type": "string", "maxLength": 400 },
+        "acceptedAnswers": { "type": "array" },
+        "matchLeftItems": { "type": "array" },
+        "matchRightItems": { "type": "array" },
+        "labelBank": { "type": "array" },
+        "pins": { "type": "array" },
+        "svgData": { "type": "object" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "section",
+        "topicId",
+        "topicTitle",
+        "format",
+        "prompt",
+        "explanation",
+        "disabled",
+        "isCustom",
+        "diagramType",
+        "diagramCaption",
         "updatedBy",
         "updatedAt"
       ]
@@ -217,11 +247,15 @@
     },
     "/attempts/{attemptId}": {
       "schema": { "$ref": "#/entities/QuizAttempt" },
-      "description": "Quiz attempt records used for rankings, deletable only by Teacher Admins."
+      "description": "Quiz attempt records used for rankings and student completion tracking, deletable only by Teacher Admins."
     },
     "/appSettings/{settingId}": {
       "schema": { "$ref": "#/entities/AppSettings" },
       "description": "Global application configuration controlled exclusively by Teacher Admins."
+    },
+    "/questionBank/{questionId}": {
+      "schema": { "$ref": "#/entities/QuestionEntry" },
+      "description": "Teacher-modified built-in questions and custom teacher-created syllabus questions."
     }
   }
 }

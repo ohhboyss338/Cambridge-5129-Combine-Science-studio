@@ -1,15 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
-import { BookOpen, Box, LogOut, ShieldCheck, Timer, Trophy } from 'lucide-react';
+import { doc, onSnapshot } from 'firebase/firestore';
+import { BookOpen, Box, Lock, LogOut, ShieldCheck, Timer, Trophy } from 'lucide-react';
 import { AdminPanel } from './components/AdminPanel.tsx';
 import { AuthGate } from './components/AuthGate.tsx';
 import { Bio3DViewer } from './components/Bio3DViewer.tsx';
 import { QuizArena } from './components/QuizArena.tsx';
 import { RankingsBoard } from './components/RankingsBoard.tsx';
 import { StudyHub } from './components/StudyHub.tsx';
-import { auth } from './firebase.ts';
+import { auth, db } from './firebase.ts';
 import { DEFAULT_APP_SETTINGS, fetchAppSettings } from './services/adminService.ts';
-import { loadSessionProfile, logoutStudent } from './services/authService.ts';
+import { loadSessionProfile, logoutStudent, markTopicNotesRead } from './services/authService.ts';
 import type { AppSettings, Bio3DModelId, ScienceSection, StudentProfile } from './types.ts';
 
 type StudioTab = 'study' | 'bio3d' | 'quiz' | 'rankings' | 'admin';
@@ -30,7 +31,7 @@ class StudioErrorBoundary extends React.Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <div className="min-h-screen flex items-center justify-center p-6">
           <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl p-6 space-y-3 text-center">
             <h1 className="font-display text-lg font-bold text-slate-900">
               Something went wrong
@@ -60,8 +61,12 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<StudioTab>('study');
 
   const [selectedBioModelId, setSelectedBioModelId] = useState<Bio3DModelId>('animal_cell');
+  const [studyInitSection, setStudyInitSection] = useState<ScienceSection>('biology');
+  const [studyInitTopicId, setStudyInitTopicId] = useState<string>('bio-1');
   const [quizInitSection, setQuizInitSection] = useState<ScienceSection>('biology');
   const [quizInitTopicId, setQuizInitTopicId] = useState<string>('all');
+  const [rankingInitScope, setRankingInitScope] = useState<'overall' | ScienceSection | 'topic'>('topic');
+  const [rankingInitTopicId, setRankingInitTopicId] = useState<string>('bio-1');
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
@@ -87,9 +92,47 @@ export default function App() {
     return () => unsubscribe();
   }, []);
 
+  // Live subscription to Teacher Admin appSettings/global once authenticated
+  useEffect(() => {
+    if (!student) return;
+    const unsub = onSnapshot(
+      doc(db, 'appSettings', 'global'),
+      (snap) => {
+        if (!snap.exists()) return;
+        const d = snap.data();
+        const questionsPerQuiz = Math.max(10, Math.min(55, Number(d.questionsPerQuiz || 10)));
+        const secondsPer10Questions = Math.max(
+          60,
+          Math.min(1200, Number(d.secondsPer10Questions || d.quizDurationSeconds || 300)),
+        );
+        setAppSettings({
+          quizDurationSeconds: Math.max(60, Math.min(7200, Math.round((questionsPerQuiz / 10) * secondsPer10Questions))),
+          questionsPerQuiz,
+          secondsPer10Questions,
+          requireNotesBeforeQuiz: d.requireNotesBeforeQuiz !== false,
+          biologyEnabled: d.biologyEnabled !== false,
+          chemistryEnabled: d.chemistryEnabled !== false,
+          physicsEnabled: d.physicsEnabled !== false,
+          quizzesEnabled: d.quizzesEnabled !== false,
+          gamesEnabled: d.gamesEnabled !== false,
+          studyHubEnabled: d.studyHubEnabled !== false,
+          bio3dEnabled: d.bio3dEnabled !== false,
+          allowRetry: d.allowRetry !== false,
+          showRankings: d.showRankings !== false,
+          announcement: typeof d.announcement === 'string' ? d.announcement : '',
+          updatedBy: typeof d.updatedBy === 'string' ? d.updatedBy : undefined,
+        });
+      },
+      () => {
+        // Keep current settings if snapshot listener cannot attach
+      },
+    );
+    return () => unsub();
+  }, [student?.id]);
+
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+      <div className="min-h-screen flex items-center justify-center p-6">
         <div className="text-center space-y-2">
           <p className="font-display text-lg font-bold text-slate-900">Cambridge 5129 Studio</p>
           <p className="text-xs text-slate-500">Restoring your session...</p>
@@ -127,37 +170,63 @@ export default function App() {
     setActiveTab('quiz');
   };
 
+  const handleOpenStudyNotes = (section: ScienceSection, topicId: string) => {
+    setStudyInitSection(section);
+    setStudyInitTopicId(topicId);
+    setActiveTab('study');
+  };
+
+  const handleMarkTopicRead = async (topicId: string) => {
+    if (!student || student.role !== 'student') return;
+    const current = student.readTopicIds || [];
+    if (current.includes(topicId)) return;
+    const optimisticallyMerged = Array.from(new Set([...current, topicId]));
+    setStudent((prev) => (prev ? { ...prev, readTopicIds: optimisticallyMerged } : prev));
+    try {
+      const saved = await markTopicNotesRead(student.id, topicId);
+      setStudent((prev) => (prev ? { ...prev, readTopicIds: saved } : prev));
+    } catch {
+      // Keep local unlock if network hiccups
+    }
+  };
+
   const handleSignOut = async () => {
     await logoutStudent();
     setStudent(null);
     setActiveTab('study');
   };
 
-  const navItems: { id: StudioTab; label: string; icon: typeof BookOpen }[] = [
-    { id: 'study', label: 'Study Hub', icon: BookOpen },
-    { id: 'bio3d', label: '3D Biology', icon: Box },
-    { id: 'quiz', label: 'Quiz Arena', icon: Timer },
-    { id: 'rankings', label: 'Rankings', icon: Trophy },
-    ...(isTeacher ? [{ id: 'admin' as StudioTab, label: 'Teacher Admin', icon: ShieldCheck }] : []),
+  const navItems: { id: StudioTab; label: string; mobileLabel: string; icon: typeof BookOpen }[] = [
+    { id: 'study', label: 'Study Hub', mobileLabel: 'Study Hub', icon: BookOpen },
+    { id: 'bio3d', label: '3D Biology', mobileLabel: '3D Bio', icon: Box },
+    { id: 'quiz', label: 'Quiz Arena', mobileLabel: 'Quiz', icon: Timer },
+    { id: 'rankings', label: 'Rankings', mobileLabel: 'Rankings', icon: Trophy },
+    ...(isTeacher ? [{ id: 'admin' as StudioTab, label: 'Teacher Admin', mobileLabel: 'Admin', icon: ShieldCheck }] : []),
   ];
+
+  const studyLocked = !isTeacher && !appSettings.studyHubEnabled;
+  const bio3dLocked = !isTeacher && !appSettings.bio3dEnabled;
 
   return (
     <StudioErrorBoundary>
-      <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
+      <div className="min-h-screen text-slate-900 flex flex-col">
+        {/* Top Tricolor Science Signature Accent */}
+        <div className="h-1 w-full bg-gradient-to-r from-emerald-500 via-sky-500 to-indigo-500" />
+
         {/* Top Navigation Bar */}
-        <header className="sticky top-0 z-30 bg-white border-b border-slate-200">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
+        <header className="md:sticky md:top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 md:h-16 flex items-center justify-between gap-4 md:gap-8">
             {/* Zone 1: Wordmark */}
             <button
               type="button"
               onClick={() => setActiveTab('study')}
-              className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
+              className="font-display text-base sm:text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
             >
               Cambridge 5129 Studio
             </button>
 
-            {/* Zone 2: Navigation Links */}
-            <nav aria-label="Primary navigation" className="flex items-center gap-1 sm:gap-2 overflow-x-auto">
+            {/* Zone 2: Desktop Navigation Links */}
+            <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-1 lg:gap-2">
               {navItems.map((item) => {
                 const Icon = item.icon;
                 const active = activeTab === item.id;
@@ -166,10 +235,12 @@ export default function App() {
                     key={item.id}
                     type="button"
                     onClick={() => setActiveTab(item.id)}
-                    className={`px-3 py-2 rounded-lg text-sm font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`px-3.5 py-2 rounded-xl text-sm font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       active
-                        ? 'bg-slate-900 text-white'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                        ? item.id === 'admin'
+                          ? 'bg-gradient-to-r from-slate-900 to-indigo-950 text-white shadow-sm'
+                          : 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
                     }`}
                   >
                     <Icon className="w-4 h-4" />
@@ -180,14 +251,14 @@ export default function App() {
             </nav>
 
             {/* Zone 3: Account Action */}
-            <div className="flex items-center gap-3 shrink-0">
-              <span className="hidden md:inline text-xs font-medium text-slate-600 whitespace-nowrap">
+            <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+              <span className="hidden lg:inline text-xs font-medium text-slate-600 whitespace-nowrap">
                 {student.name} · {isTeacher ? 'Teacher Admin' : student.className}
               </span>
               <button
                 type="button"
                 onClick={handleSignOut}
-                className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                className="px-3 sm:px-3.5 py-2 md:py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer min-h-[38px] md:min-h-0"
               >
                 <LogOut className="w-3.5 h-3.5" />
                 <span>Sign Out</span>
@@ -197,24 +268,54 @@ export default function App() {
         </header>
 
         {/* Main Content */}
-        <main className="flex-1">
-          {activeTab === 'study' && (
-            <StudyHub
-              appSettings={appSettings}
-              isTeacher={isTeacher}
-              onOpen3DModel={handleOpen3DModel}
-              onLaunchQuiz={handleLaunchQuiz}
-            />
-          )}
-
-          {activeTab === 'bio3d' && (
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
-              <Bio3DViewer
-                key={selectedBioModelId}
-                initialModelId={selectedBioModelId}
+        <main className="flex-1 pb-24 md:pb-0">
+          {activeTab === 'study' &&
+            (studyLocked ? (
+              <div className="max-w-3xl mx-auto px-4 sm:px-6 py-14">
+                <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-3">
+                  <Lock className="w-8 h-8 text-slate-400 mx-auto" />
+                  <h1 className="font-display text-xl font-bold text-slate-900">
+                    Study Hub Paused by Teacher
+                  </h1>
+                  <p className="text-sm text-slate-600">
+                    Your Teacher Admin has temporarily paused access to Study Hub notes and mind maps.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <StudyHub
+                student={student}
+                appSettings={appSettings}
+                isTeacher={isTeacher}
+                initialSection={studyInitSection}
+                initialTopicId={studyInitTopicId}
+                onMarkTopicRead={handleMarkTopicRead}
+                onOpen3DModel={handleOpen3DModel}
+                onLaunchQuiz={handleLaunchQuiz}
               />
-            </div>
-          )}
+            ))}
+
+          {activeTab === 'bio3d' &&
+            (bio3dLocked ? (
+              <div className="max-w-3xl mx-auto px-4 sm:px-6 py-14">
+                <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-3">
+                  <Lock className="w-8 h-8 text-slate-400 mx-auto" />
+                  <h1 className="font-display text-xl font-bold text-slate-900">
+                    3D Biology Models Paused by Teacher
+                  </h1>
+                  <p className="text-sm text-slate-600">
+                    Your Teacher Admin has temporarily paused access to the 3D Biology viewer.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
+                <Bio3DViewer
+                  key={selectedBioModelId}
+                  initialModelId={selectedBioModelId}
+                />
+              </div>
+            ))}
 
           {activeTab === 'quiz' && (
             <QuizArena
@@ -222,12 +323,23 @@ export default function App() {
               appSettings={appSettings}
               initialSection={quizInitSection}
               initialTopicId={quizInitTopicId}
-              onOpenRankings={() => setActiveTab('rankings')}
+              onOpenStudyNotes={handleOpenStudyNotes}
+              onOpenRankings={(scope, topic) => {
+                if (scope) setRankingInitScope(scope);
+                if (topic) setRankingInitTopicId(topic);
+                setActiveTab('rankings');
+              }}
             />
           )}
 
           {activeTab === 'rankings' && (
-            <RankingsBoard currentStudent={student} appSettings={appSettings} />
+            <RankingsBoard
+              currentStudent={student}
+              appSettings={appSettings}
+              initialScope={rankingInitScope}
+              initialTopicId={rankingInitTopicId}
+              onOpenAdminModeration={isTeacher ? () => setActiveTab('admin') : undefined}
+            />
           )}
 
           {activeTab === 'admin' && isTeacher && (
@@ -238,6 +350,47 @@ export default function App() {
             />
           )}
         </main>
+
+        {/* Mobile Fixed Bottom Tab Bar: All primary tabs visible at once with no swiping */}
+        <nav
+          aria-label="Mobile navigation"
+          className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_20px_rgba(15,23,42,0.08)] pb-[env(safe-area-inset-bottom)]"
+        >
+          <div className={`grid ${isTeacher ? 'grid-cols-5' : 'grid-cols-4'} max-w-lg mx-auto`}>
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              const isAdminItem = item.id === 'admin';
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id)}
+                  aria-current={active ? 'page' : undefined}
+                  className={`relative min-h-[58px] px-1 py-1.5 flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
+                    active
+                      ? isAdminItem
+                        ? 'text-indigo-800 bg-indigo-50/70'
+                        : 'text-emerald-700 bg-emerald-50/70'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {active && (
+                    <span
+                      className={`absolute top-0 left-1/2 -translate-x-1/2 h-0.5 w-8 rounded-full ${
+                        isAdminItem ? 'bg-indigo-700' : 'bg-emerald-600'
+                      }`}
+                    />
+                  )}
+                  <Icon className="w-5 h-5 shrink-0" />
+                  <span className="text-[11px] leading-tight font-semibold whitespace-nowrap truncate max-w-full">
+                    {item.mobileLabel}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
       </div>
     </StudioErrorBoundary>
   );

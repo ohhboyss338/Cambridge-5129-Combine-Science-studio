@@ -82,8 +82,9 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated }) => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
-      <header className="border-b border-slate-200 bg-white">
+    <div className="min-h-screen text-slate-900 flex flex-col">
+      <div className="h-1 w-full bg-gradient-to-r from-emerald-500 via-sky-500 to-indigo-500" />
+      <header className="border-b border-slate-200/80 bg-white/90 backdrop-blur-md">
         <div className="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between gap-8">
           <span className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
             Cambridge 5129 Studio
@@ -95,62 +96,62 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated }) => {
             <span aria-hidden="true">·</span>
             <span>Biology, Chemistry & Physics</span>
           </div>
-          <span className="text-xs font-medium text-emerald-700 whitespace-nowrap shrink-0">
+          <span className="text-xs font-semibold text-emerald-700 whitespace-nowrap shrink-0">
             {role === 'teacher' ? 'Teacher Admin Portal' : 'Student Portal'}
           </span>
         </div>
       </header>
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-6 py-10 lg:py-16 grid lg:grid-cols-12 gap-10 items-stretch">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-6 py-10 lg:py-14 grid lg:grid-cols-12 gap-10 items-stretch">
         {/* Left column: Syllabus Overview & Scientific Preview */}
         <div className="lg:col-span-7 flex flex-col justify-between gap-8">
           <div className="space-y-5">
-            <p className="text-xs font-medium text-emerald-700">
+            <p className="text-xs font-semibold text-emerald-700">
               Cambridge O Level Combined Science · Syllabus 5129 (2029)
             </p>
             <h1 className="font-display text-4xl lg:text-5xl font-bold tracking-tight text-slate-900 text-balance leading-[1.1]">
               Master Biology, Chemistry, and Physics in one structured studio.
             </h1>
             <p className="text-base text-slate-600 max-w-2xl leading-relaxed">
-              Study concise syllabus bullet notes and interactive mind maps, rotate real 3D biological structures 360°, and compete in randomized 15-question timed quizzes ranked by your name and class.
+              Study concise syllabus bullet notes and interactive mind maps, rotate real 3D biological structures 360°, play 4 syllabus science games, and compete in randomized 15-question timed quizzes ranked by your name and class.
             </p>
           </div>
 
           <div className="grid sm:grid-cols-3 gap-4">
-            <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-3">
-              <div className="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center">
+            <div className="bg-gradient-to-br from-emerald-50/90 to-white border border-emerald-200/80 rounded-2xl p-5 flex flex-col justify-between gap-3">
+              <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-sm">
                 <Dna className="w-5 h-5" />
               </div>
               <div>
-                <h2 className="font-display font-semibold text-slate-900">Biology</h2>
-                <p className="text-xs text-slate-500 mt-1">Topics 1–12 · Includes 7 interactive 3D models & diagrams</p>
+                <h2 className="font-display font-bold text-slate-900">Biology</h2>
+                <p className="text-xs text-slate-600 mt-1">Topics 1–12 · Includes 7 interactive 3D models & diagrams</p>
               </div>
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-3">
-              <div className="w-9 h-9 rounded-lg bg-sky-50 text-sky-700 flex items-center justify-center">
+            <div className="bg-gradient-to-br from-sky-50/90 to-white border border-sky-200/80 rounded-2xl p-5 flex flex-col justify-between gap-3">
+              <div className="w-10 h-10 rounded-xl bg-sky-600 text-white flex items-center justify-center shadow-sm">
                 <Atom className="w-5 h-5" />
               </div>
               <div>
-                <h2 className="font-display font-semibold text-slate-900">Chemistry</h2>
-                <p className="text-xs text-slate-500 mt-1">Topics 13–22 · Qualitative tests, bonding & organic</p>
+                <h2 className="font-display font-bold text-slate-900">Chemistry</h2>
+                <p className="text-xs text-slate-600 mt-1">Topics 13–22 · Qualitative tests, bonding & organic</p>
               </div>
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-3">
-              <div className="w-9 h-9 rounded-lg bg-indigo-50 text-indigo-700 flex items-center justify-center">
+            <div className="bg-gradient-to-br from-indigo-50/90 to-white border border-indigo-200/80 rounded-2xl p-5 flex flex-col justify-between gap-3">
+              <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm">
                 <Zap className="w-5 h-5" />
               </div>
               <div>
-                <h2 className="font-display font-semibold text-slate-900">Physics</h2>
-                <p className="text-xs text-slate-500 mt-1">Topics 23–27 · Motion, thermal, waves, circuits & nuclear</p>
+                <h2 className="font-display font-bold text-slate-900">Physics</h2>
+                <p className="text-xs text-slate-600 mt-1">Topics 23–27 · Motion, thermal, waves, circuits & nuclear</p>
               </div>
             </div>
           </div>
 
-          <div className="bg-white border border-slate-200 rounded-xl p-5 grid sm:grid-cols-3 gap-6">
+          <div className="bg-white/95 border border-slate-200 rounded-2xl p-5 grid sm:grid-cols-3 gap-6">
             <div className="flex items-start gap-3">
-              <BookOpen className="w-5 h-5 text-slate-700 shrink-0 mt-0.5" />
+              <BookOpen className="w-5 h-5 text-sky-700 shrink-0 mt-0.5" />
               <div>
                 <p className="text-sm font-semibold text-slate-900">27 Syllabus Topics</p>
                 <p className="text-xs text-slate-500 mt-0.5">Short notes + interactive mind maps per topic</p>
@@ -166,8 +167,8 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated }) => {
             <div className="flex items-start gap-3">
               <Trophy className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
               <div>
-                <p className="text-sm font-semibold text-slate-900">5-Min Timed Quizzes</p>
-                <p className="text-xs text-slate-500 mt-0.5">15 random questions, no repeats, class rankings</p>
+                <p className="text-sm font-semibold text-slate-900">Quizzes & 4 Games</p>
+                <p className="text-xs text-slate-500 mt-0.5">5-min quizzes, 4 science games & class rankings</p>
               </div>
             </div>
           </div>
@@ -386,10 +387,10 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated }) => {
               <button
                 type="submit"
                 disabled={loading}
-                className={`w-full py-2.5 px-4 disabled:opacity-60 text-white text-sm font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer ${
+                className={`w-full py-2.5 px-4 disabled:opacity-60 text-white text-sm font-semibold rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer ${
                   role === 'teacher'
-                    ? 'bg-slate-900 hover:bg-slate-800'
-                    : 'bg-emerald-700 hover:bg-emerald-800'
+                    ? 'bg-gradient-to-r from-slate-900 to-indigo-950 hover:from-slate-800 hover:to-indigo-900'
+                    : 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700'
                 }`}
               >
                 {mode === 'reset' ? (

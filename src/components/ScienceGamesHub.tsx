@@ -5,6 +5,7 @@ import {
   GitBranch,
   Layers,
   Play,
+  Tag,
   Timer,
   Volume2,
   VolumeX,
@@ -14,6 +15,7 @@ import { SCIENCE_GAMES_META, type ScienceGameId } from '../data/scienceGamesData
 import type { AppSettings, ScienceSection, StudentProfile } from '../types.ts';
 import { isSoundMuted, setSoundMuted } from '../utils/soundFx.ts';
 import { BucketClassifierGame } from './games/BucketClassifierGame.tsx';
+import { DiagramFillGame } from './games/DiagramFillGame.tsx';
 import { MemoryMatchGame } from './games/MemoryMatchGame.tsx';
 import { ProcessChainGame } from './games/ProcessChainGame.tsx';
 import { ScienceBlitzGame } from './games/ScienceBlitzGame.tsx';
@@ -26,6 +28,7 @@ interface ScienceGamesHubProps {
 }
 
 const GAME_ICONS: Record<ScienceGameId, typeof Layers> = {
+  diagram_fill: Tag,
   memory: Layers,
   blitz: Timer,
   sequence: GitBranch,
@@ -58,7 +61,7 @@ export const ScienceGamesHub: React.FC<ScienceGamesHubProps> = ({
   const isTeacher = student.role === 'teacher';
   const isSectionPaused =
     !isTeacher &&
-    (!appSettings.quizzesEnabled ||
+    (!appSettings.gamesEnabled ||
       (section === 'biology' && !appSettings.biologyEnabled) ||
       (section === 'chemistry' && !appSettings.chemistryEnabled) ||
       (section === 'physics' && !appSettings.physicsEnabled));
@@ -96,6 +99,13 @@ export const ScienceGamesHub: React.FC<ScienceGamesHubProps> = ({
           </button>
         </div>
 
+        {activeGame === 'diagram_fill' && (
+          <DiagramFillGame
+            section={section}
+            onExit={() => setActiveGame(null)}
+            onRecordScore={(s) => handleRecordScore('diagram_fill', s)}
+          />
+        )}
         {activeGame === 'memory' && (
           <MemoryMatchGame
             section={section}
@@ -205,7 +215,7 @@ export const ScienceGamesHub: React.FC<ScienceGamesHubProps> = ({
         </div>
       )}
 
-      {/* 4 Fun Combined Science Games Grid */}
+      {/* 5 Fun Combined Science Games Grid */}
       <div className="grid md:grid-cols-2 gap-5">
         {SCIENCE_GAMES_META.map((game, index) => {
           const Icon = GAME_ICONS[game.id];

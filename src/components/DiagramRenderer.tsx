@@ -15,6 +15,106 @@ const PH_COLOURS = [
   '#0284c7', '#2563eb', '#4f46e5', '#7c3aed', '#6b21a8',
 ];
 
+interface PinLayout {
+  pin: NonNullable<QuizDiagramSpec['pins']>[number];
+  tx: number;
+  ty: number;
+  lx: number;
+  ly: number;
+}
+
+function clamp(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
+}
+
+function computePinLayouts(pins: NonNullable<QuizDiagramSpec['pins']>): PinLayout[] {
+  if (pins.length === 0) return [];
+
+  if (pins.length === 1) {
+    const p = pins[0];
+    const tx = clamp(p.xPercent, 4, 96);
+    const ty = clamp(p.yPercent, 4, 96);
+    const goRight = tx < 28 || (tx >= 50 && tx < 74);
+    const goDown = ty < 26;
+    const lx = clamp(goRight ? tx + 17 : tx - 17, 13, 87);
+    const ly = clamp(goDown ? ty + 14 : ty - 14, 12, 88);
+    return [{ pin: p, tx, ty, lx, ly }];
+  }
+
+  const layouts: PinLayout[] = pins.map((p, idx) => {
+    const tx = clamp(p.xPercent, 4, 96);
+    const ty = clamp(p.yPercent, 4, 96);
+
+    let dx = tx - 50;
+    let dy = ty - 50;
+
+    if (Math.abs(dx) < 8) {
+      dx = idx % 2 === 0 ? -24 : 24;
+    }
+    if (Math.abs(dy) < 8) {
+      dy = idx % 2 === 0 ? -19 : 19;
+    }
+
+    const len = Math.hypot(dx, dy) || 1;
+    const step = 17;
+    let lx = tx + (dx / len) * step;
+    let ly = ty + (dy / len) * step;
+
+    if (lx < 11) lx = tx + 17;
+    if (lx > 89) lx = tx - 17;
+    if (ly < 11) ly = ty + 16;
+    if (ly > 89) ly = ty - 16;
+
+    return {
+      pin: p,
+      tx,
+      ty,
+      lx: clamp(lx, 12, 88),
+      ly: clamp(ly, 12, 88),
+    };
+  });
+
+  for (let iter = 0; iter < 14; iter++) {
+    for (let i = 0; i < layouts.length; i++) {
+      for (let j = i + 1; j < layouts.length; j++) {
+        const a = layouts[i];
+        const b = layouts[j];
+        const dx = b.lx - a.lx;
+        const dy = b.ly - a.ly;
+        const dist = Math.hypot(dx, dy);
+        const minSep = 19;
+        if (dist < minSep) {
+          const nx = dist > 0.1 ? dx / dist : 0;
+          const ny = dist > 0.1 ? dy / dist : 1;
+          const push = (minSep - dist) * 0.55;
+          a.lx = clamp(a.lx - nx * push, 12, 88);
+          a.ly = clamp(a.ly - ny * push, 12, 88);
+          b.lx = clamp(b.lx + nx * push, 12, 88);
+          b.ly = clamp(b.ly + ny * push, 12, 88);
+        }
+      }
+
+      for (let j = 0; j < layouts.length; j++) {
+        const a = layouts[i];
+        const target = layouts[j];
+        const dx = a.lx - target.tx;
+        const dy = a.ly - target.ty;
+        const dist = Math.hypot(dx, dy);
+        const minDotDist = i === j ? 13 : 12;
+        if (dist < minDotDist) {
+          const nx = dist > 0.1 ? dx / dist : i % 2 === 0 ? -1 : 1;
+          const ny = dist > 0.1 ? dy / dist : -1;
+          const push = minDotDist - dist;
+          a.lx = clamp(a.lx + nx * push, 12, 88);
+          a.ly = clamp(a.ly + ny * push, 12, 88);
+        }
+      }
+    }
+  }
+
+  return layouts;
+}
+
 export const DiagramRenderer: React.FC<DiagramRendererProps> = ({
   diagram,
   activePinNumber,
@@ -383,6 +483,8 @@ export const DiagramRenderer: React.FC<DiagramRendererProps> = ({
     }
   };
 
+  const pinLayouts = diagram.pins ? computePinLayouts(diagram.pins) : [];
+
   return (
     <figure className="space-y-2">
       <div className="relative w-full aspect-[4/3] bg-slate-100 border border-slate-200 rounded-xl overflow-hidden">
@@ -405,30 +507,108 @@ export const DiagramRenderer: React.FC<DiagramRendererProps> = ({
           renderSvg()
         )}
 
-        {/* Interactive Numbered Pins for Labelling Questions */}
-        {diagram.pins &&
-          diagram.pins.map((pin) => {
-            const isActive = activePinNumber === pin.number;
-            const isAssigned = Boolean(selectedPinLabels?.[String(pin.number)]);
-            return (
+        {/* Crisp SVG Diagram Labelling Leader Lines Connecting Target Dots to Pin Badges */}
+        {pinLayouts.length > 0 && (
+          <svg
+            viewBox="0 0 400 300"
+            preserveAspectRatio="none"
+            className="absolute inset-0 w-full h-full pointer-events-none z-10"
+            aria-hidden="true"
+          >
+            {pinLayouts.map(({ pin, tx, ty, lx, ly }) => {
+              const isActive = activePinNumber === pin.number;
+              const isAssigned = Boolean(selectedPinLabels?.[String(pin.number)]);
+              const strokeColor = isActive
+                ? '#d97706'
+                : isAssigned
+                  ? '#059669'
+                  : '#0f172a';
+              const x1 = (tx / 100) * 400;
+              const y1 = (ty / 100) * 300;
+              const x2 = (lx / 100) * 400;
+              const y2 = (ly / 100) * 300;
+              // Gentle elbow when horizontal + vertical travel are both significant
+              const midX = x1 + (x2 - x1) * 0.65;
+              const points = `${x1.toFixed(1)},${y1.toFixed(1)} ${midX.toFixed(1)},${y2.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}`;
+              return (
+                <g key={`line-${pin.number}`}>
+                  <polyline
+                    points={points}
+                    fill="none"
+                    stroke="rgba(255,255,255,0.92)"
+                    strokeWidth="4.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                  <polyline
+                    points={points}
+                    fill="none"
+                    stroke={strokeColor}
+                    strokeWidth={isActive ? '2.6' : '2'}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                </g>
+              );
+            })}
+          </svg>
+        )}
+
+        {/* Target Point Dots + Interactive Label Pin Badges */}
+        {pinLayouts.map(({ pin, tx, ty, lx, ly }) => {
+          const isActive = activePinNumber === pin.number;
+          const assignedText = selectedPinLabels?.[String(pin.number)];
+          const isAssigned = Boolean(assignedText);
+
+          return (
+            <React.Fragment key={pin.number}>
+              {/* Exact target anchor dot on the diagram structure */}
               <button
-                key={pin.number}
                 type="button"
                 onClick={() => onSelectPin?.(pin.number)}
-                style={{ left: `${pin.xPercent}%`, top: `${pin.yPercent}%` }}
-                className={`absolute -translate-x-1/2 -translate-y-1/2 w-7 h-7 rounded-full text-xs font-bold font-mono flex items-center justify-center transition-transform shadow-md cursor-pointer ${
+                style={{ left: `${tx}%`, top: `${ty}%` }}
+                className={`absolute -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full ring-2 ring-white shadow transition-transform cursor-pointer z-20 ${
                   isActive
-                    ? 'bg-amber-500 text-slate-950 ring-4 ring-amber-300/70 scale-110 z-20'
+                    ? 'bg-amber-500 scale-125'
                     : isAssigned
-                      ? 'bg-emerald-600 text-white ring-2 ring-white z-10 hover:scale-105'
-                      : 'bg-slate-900 text-white ring-2 ring-white z-10 hover:scale-105'
+                      ? 'bg-emerald-600'
+                      : 'bg-slate-900'
                 }`}
-                title={`Pin ${pin.number}`}
+                title={`Target for Pin ${pin.number}`}
+              />
+
+              {/* Outer Numbered Label Tag at the end of the labelling line */}
+              <button
+                type="button"
+                onClick={() => onSelectPin?.(pin.number)}
+                style={{ left: `${lx}%`, top: `${ly}%` }}
+                className={`absolute -translate-x-1/2 -translate-y-1/2 h-7 rounded-full text-xs font-bold font-mono flex items-center justify-center gap-1.5 transition-all shadow-md cursor-pointer ${
+                  assignedText ? 'px-2.5 max-w-[138px]' : isActive ? 'px-2.5' : 'w-7'
+                } ${
+                  isActive
+                    ? 'bg-amber-500 text-slate-950 ring-4 ring-amber-300/80 scale-105 z-30'
+                    : isAssigned
+                      ? 'bg-emerald-600 text-white ring-2 ring-white z-20 hover:scale-105'
+                      : 'bg-slate-900 text-white ring-2 ring-white z-20 hover:scale-105'
+                }`}
+                title={assignedText ? `Pin ${pin.number}: ${assignedText}` : `Pin ${pin.number}`}
               >
-                {pin.number}
+                <span className="shrink-0">{pin.number}</span>
+                {assignedText ? (
+                  <span className="font-sans font-semibold text-[11px] truncate">
+                    {assignedText}
+                  </span>
+                ) : isActive ? (
+                  <span className="font-sans font-semibold text-[11px] opacity-85">
+                    ____
+                  </span>
+                ) : null}
               </button>
-            );
-          })}
+            </React.Fragment>
+          );
+        })}
       </div>
       <figcaption className="text-xs text-slate-500 leading-snug">
         {diagram.caption}

@@ -15,15 +15,26 @@ import type { AppSettings, QuestionFormat, ScienceSection } from '../types.ts';
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   quizDurationSeconds: 300,
-  questionsPerQuiz: 15,
+  questionsPerQuiz: 10,
+  secondsPer10Questions: 300,
+  requireNotesBeforeQuiz: true,
   biologyEnabled: true,
   chemistryEnabled: true,
   physicsEnabled: true,
   quizzesEnabled: true,
+  gamesEnabled: true,
+  studyHubEnabled: true,
+  bio3dEnabled: true,
   allowRetry: true,
   showRankings: true,
   announcement: '',
 };
+
+export function computeQuizDurationSeconds(questionCount: number, secondsPer10Questions: number): number {
+  const clampedCount = Math.max(10, Math.min(55, Math.round(questionCount || 10)));
+  const clampedRate = Math.max(60, Math.min(1200, Math.round(secondsPer10Questions || 300)));
+  return Math.max(60, Math.min(7200, Math.round((clampedCount / 10) * clampedRate)));
+}
 
 export interface AdminStudentRecord {
   id: string;
@@ -56,13 +67,23 @@ export async function fetchAppSettings(): Promise<AppSettings> {
       return DEFAULT_APP_SETTINGS;
     }
     const d = snap.data();
+    const questionsPerQuiz = Math.max(10, Math.min(55, Number(d.questionsPerQuiz || 10)));
+    const secondsPer10Questions = Math.max(
+      60,
+      Math.min(1200, Number(d.secondsPer10Questions || d.quizDurationSeconds || 300)),
+    );
     return {
-      quizDurationSeconds: Number(d.quizDurationSeconds || 300),
-      questionsPerQuiz: Number(d.questionsPerQuiz || 15),
+      quizDurationSeconds: computeQuizDurationSeconds(questionsPerQuiz, secondsPer10Questions),
+      questionsPerQuiz,
+      secondsPer10Questions,
+      requireNotesBeforeQuiz: d.requireNotesBeforeQuiz !== false,
       biologyEnabled: d.biologyEnabled !== false,
       chemistryEnabled: d.chemistryEnabled !== false,
       physicsEnabled: d.physicsEnabled !== false,
       quizzesEnabled: d.quizzesEnabled !== false,
+      gamesEnabled: d.gamesEnabled !== false,
+      studyHubEnabled: d.studyHubEnabled !== false,
+      bio3dEnabled: d.bio3dEnabled !== false,
       allowRetry: d.allowRetry !== false,
       showRankings: d.showRankings !== false,
       announcement: typeof d.announcement === 'string' ? d.announcement : '',
@@ -75,13 +96,21 @@ export async function fetchAppSettings(): Promise<AppSettings> {
 
 export async function saveAppSettings(adminUid: string, settings: AppSettings): Promise<AppSettings> {
   const path = 'appSettings/global';
+  const questionsPerQuiz = Math.max(10, Math.min(55, Math.round(settings.questionsPerQuiz)));
+  const secondsPer10Questions = Math.max(60, Math.min(1200, Math.round(settings.secondsPer10Questions || 300)));
+  const quizDurationSeconds = computeQuizDurationSeconds(questionsPerQuiz, secondsPer10Questions);
   const payload = {
-    quizDurationSeconds: Math.max(60, Math.min(600, Math.round(settings.quizDurationSeconds))),
-    questionsPerQuiz: Math.max(5, Math.min(15, Math.round(settings.questionsPerQuiz))),
+    quizDurationSeconds,
+    questionsPerQuiz,
+    secondsPer10Questions,
+    requireNotesBeforeQuiz: Boolean(settings.requireNotesBeforeQuiz),
     biologyEnabled: Boolean(settings.biologyEnabled),
     chemistryEnabled: Boolean(settings.chemistryEnabled),
     physicsEnabled: Boolean(settings.physicsEnabled),
     quizzesEnabled: Boolean(settings.quizzesEnabled),
+    gamesEnabled: Boolean(settings.gamesEnabled),
+    studyHubEnabled: Boolean(settings.studyHubEnabled),
+    bio3dEnabled: Boolean(settings.bio3dEnabled),
     allowRetry: Boolean(settings.allowRetry),
     showRankings: Boolean(settings.showRankings),
     announcement: settings.announcement.trim().slice(0, 280),
@@ -201,5 +230,11 @@ export async function deleteAttemptByAdmin(attemptId: string): Promise<void> {
     await deleteDoc(doc(db, 'attempts', attemptId));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function clearStudentAttemptsByAdmin(attemptIds: string[]): Promise<void> {
+  for (const id of attemptIds) {
+    await deleteAttemptByAdmin(id);
   }
 }

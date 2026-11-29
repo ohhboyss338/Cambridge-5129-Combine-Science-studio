@@ -7,7 +7,7 @@ import {
   updateProfile,
   type User,
 } from 'firebase/auth';
-import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase.ts';
 import type { StudentProfile } from '../types.ts';
 
@@ -104,12 +104,16 @@ export async function loadOrProvisionStudentProfile(user: User): Promise<Student
     const snap = await getDoc(ref);
     if (snap.exists()) {
       const data = snap.data();
+      const readTopicIds = Array.isArray(data.readTopicIds)
+        ? data.readTopicIds.filter((v: unknown): v is string => typeof v === 'string')
+        : [];
       return {
         id: user.uid,
         name: String(data.name || user.displayName || 'Student'),
         className: String(data.className || 'General'),
         email: String(data.email || user.email || ''),
         role: 'student',
+        readTopicIds,
         createdAt:
           data.createdAt && typeof data.createdAt.toDate === 'function'
             ? data.createdAt.toDate().toISOString()
@@ -127,6 +131,7 @@ export async function loadOrProvisionStudentProfile(user: User): Promise<Student
       className: 'General',
       email: fallbackEmail,
       seenQuestionIds: [],
+      readTopicIds: [],
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -137,6 +142,7 @@ export async function loadOrProvisionStudentProfile(user: User): Promise<Student
       className: 'General',
       email: fallbackEmail,
       role: 'student',
+      readTopicIds: [],
       createdAt: new Date().toISOString(),
     };
   } catch (err) {
@@ -190,6 +196,7 @@ export async function signUpStudent(params: {
         className,
         email: cred.user.email || email,
         seenQuestionIds: [],
+        readTopicIds: [],
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -203,6 +210,7 @@ export async function signUpStudent(params: {
       className,
       email: cred.user.email || email,
       role: 'student',
+      readTopicIds: [],
       createdAt: new Date().toISOString(),
     };
   } finally {
@@ -340,6 +348,28 @@ export async function loginTeacher(params: {
         ? data.createdAt.toDate().toISOString()
         : new Date().toISOString(),
   };
+}
+
+export async function markTopicNotesRead(studentId: string, topicId: string): Promise<string[]> {
+  const cleanTopic = topicId.trim().slice(0, 32);
+  if (!cleanTopic) return [];
+  const studentPath = `students/${studentId}`;
+  try {
+    const ref = doc(db, 'students', studentId);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return [cleanTopic];
+    const existing: string[] = Array.isArray(snap.data().readTopicIds)
+      ? snap.data().readTopicIds.filter((v: unknown): v is string => typeof v === 'string')
+      : [];
+    const merged = Array.from(new Set([...existing, cleanTopic])).slice(0, 60);
+    await updateDoc(ref, {
+      readTopicIds: merged,
+      updatedAt: serverTimestamp(),
+    });
+    return merged;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, studentPath);
+  }
 }
 
 export async function sendPasswordReset(email: string): Promise<void> {

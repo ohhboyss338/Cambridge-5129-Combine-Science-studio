@@ -35,15 +35,38 @@ service cloud.firestore {
         && (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() >= 1 && listVal[0].size() <= 64));
     }
 
+    function isValidReadTopicList(listVal) {
+      return listVal is list
+        && listVal.size() <= 60
+        && (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() >= 1 && listVal[0].size() <= 32));
+    }
+
+    function isValidStringArray(listVal, maxItems, maxItemLen) {
+      return listVal is list
+        && listVal.size() <= maxItems
+        && (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() >= 1 && listVal[0].size() <= maxItemLen));
+    }
+
+    function isValidPinArray(listVal) {
+      return listVal is list
+        && listVal.size() <= 10
+        && (listVal.size() == 0 || (
+          listVal[0] is map
+          && listVal[0].number is int
+          && listVal[0].correctLabel is string && listVal[0].correctLabel.size() <= 120
+        ));
+    }
+
     function isValidStudentProfile(data, studentId) {
       return data.keys().hasAll(['uid', 'name', 'className', 'email', 'seenQuestionIds', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'name', 'className', 'email', 'seenQuestionIds', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'className', 'email', 'seenQuestionIds', 'readTopicIds', 'createdAt', 'updatedAt'])
         && isValidId(data.uid)
         && data.uid == studentId
         && data.name is string && data.name.size() >= 2 && data.name.size() <= 60
         && data.className is string && data.className.size() >= 1 && data.className.size() <= 30
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
         && isValidSeenList(data.seenQuestionIds)
+        && (!data.keys().hasAny(['readTopicIds']) || isValidReadTopicList(data.readTopicIds))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -78,34 +101,79 @@ service cloud.firestore {
         && data.section in ['biology', 'chemistry', 'physics']
         && data.topicId is string && data.topicId.size() >= 1 && data.topicId.size() <= 32
         && data.format in ['mixed', 'mcq', 'fill', 'matching', 'labelling']
-        && data.score is int && data.score >= 0 && data.score <= 15
-        && data.total is int && data.total >= 1 && data.total <= 15
+        && data.score is int && data.score >= 0 && data.score <= 55
+        && data.total is int && data.total >= 1 && data.total <= 55
         && data.score <= data.total
         && data.percentage is int && data.percentage >= 0 && data.percentage <= 100
-        && data.elapsedSeconds is int && data.elapsedSeconds >= 0 && data.elapsedSeconds <= 600
+        && data.elapsedSeconds is int && data.elapsedSeconds >= 0 && data.elapsedSeconds <= 7200
         && data.createdAt is timestamp;
     }
 
     function isValidAppSettings(data) {
       return data.keys().hasAll([
         'quizDurationSeconds', 'questionsPerQuiz', 'biologyEnabled', 'chemistryEnabled',
-        'physicsEnabled', 'quizzesEnabled', 'allowRetry', 'showRankings',
-        'announcement', 'updatedBy', 'updatedAt'
+        'physicsEnabled', 'quizzesEnabled', 'gamesEnabled', 'studyHubEnabled', 'bio3dEnabled',
+        'allowRetry', 'showRankings', 'announcement', 'updatedBy', 'updatedAt'
       ])
         && data.keys().hasOnly([
-          'quizDurationSeconds', 'questionsPerQuiz', 'biologyEnabled', 'chemistryEnabled',
-          'physicsEnabled', 'quizzesEnabled', 'allowRetry', 'showRankings',
-          'announcement', 'updatedBy', 'updatedAt'
+          'quizDurationSeconds', 'questionsPerQuiz', 'secondsPer10Questions', 'requireNotesBeforeQuiz',
+          'biologyEnabled', 'chemistryEnabled', 'physicsEnabled', 'quizzesEnabled', 'gamesEnabled',
+          'studyHubEnabled', 'bio3dEnabled', 'allowRetry', 'showRankings', 'announcement',
+          'updatedBy', 'updatedAt'
         ])
-        && data.quizDurationSeconds is int && data.quizDurationSeconds >= 60 && data.quizDurationSeconds <= 600
-        && data.questionsPerQuiz is int && data.questionsPerQuiz >= 5 && data.questionsPerQuiz <= 15
+        && data.quizDurationSeconds is int && data.quizDurationSeconds >= 60 && data.quizDurationSeconds <= 7200
+        && data.questionsPerQuiz is int && data.questionsPerQuiz >= 10 && data.questionsPerQuiz <= 55
+        && (!data.keys().hasAny(['secondsPer10Questions']) || (data.secondsPer10Questions is int && data.secondsPer10Questions >= 60 && data.secondsPer10Questions <= 1200))
+        && (!data.keys().hasAny(['requireNotesBeforeQuiz']) || data.requireNotesBeforeQuiz is bool)
         && data.biologyEnabled is bool
         && data.chemistryEnabled is bool
         && data.physicsEnabled is bool
         && data.quizzesEnabled is bool
+        && data.gamesEnabled is bool
+        && data.studyHubEnabled is bool
+        && data.bio3dEnabled is bool
         && data.allowRetry is bool
         && data.showRankings is bool
         && data.announcement is string && data.announcement.size() <= 280
+        && isValidId(data.updatedBy) && data.updatedBy == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQuestionEntry(data, questionId) {
+      return data.keys().hasAll([
+        'id', 'section', 'topicId', 'topicTitle', 'format', 'prompt',
+        'explanation', 'disabled', 'isCustom', 'diagramType', 'diagramCaption',
+        'updatedBy', 'updatedAt'
+      ])
+        && data.keys().hasOnly([
+          'id', 'section', 'topicId', 'topicTitle', 'format', 'prompt',
+          'explanation', 'disabled', 'isCustom', 'diagramType', 'diagramCaption',
+          'diagramImageUrl', 'options', 'correctOption', 'blankSentence',
+          'acceptedAnswers', 'matchLeftItems', 'matchRightItems', 'labelBank',
+          'pins', 'svgData', 'updatedBy', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == questionId
+        && data.section in ['biology', 'chemistry', 'physics']
+        && data.topicId is string && data.topicId.size() >= 1 && data.topicId.size() <= 32
+        && data.topicTitle is string && data.topicTitle.size() >= 1 && data.topicTitle.size() <= 120
+        && data.format in ['mcq', 'fill', 'matching', 'labelling']
+        && data.prompt is string && data.prompt.size() >= 1 && data.prompt.size() <= 600
+        && data.explanation is string && data.explanation.size() >= 1 && data.explanation.size() <= 800
+        && data.disabled is bool
+        && data.isCustom is bool
+        && data.diagramType is string && data.diagramType.size() >= 1 && data.diagramType.size() <= 40
+        && data.diagramCaption is string && data.diagramCaption.size() <= 240
+        && (!data.keys().hasAny(['diagramImageUrl']) || (data.diagramImageUrl is string && data.diagramImageUrl.size() <= 400))
+        && (!data.keys().hasAny(['options']) || isValidStringArray(data.options, 6, 240))
+        && (!data.keys().hasAny(['correctOption']) || (data.correctOption is string && data.correctOption.size() <= 240))
+        && (!data.keys().hasAny(['blankSentence']) || (data.blankSentence is string && data.blankSentence.size() <= 400))
+        && (!data.keys().hasAny(['acceptedAnswers']) || isValidStringArray(data.acceptedAnswers, 8, 120))
+        && (!data.keys().hasAny(['matchLeftItems']) || isValidStringArray(data.matchLeftItems, 6, 200))
+        && (!data.keys().hasAny(['matchRightItems']) || isValidStringArray(data.matchRightItems, 6, 200))
+        && (!data.keys().hasAny(['labelBank']) || isValidStringArray(data.labelBank, 10, 120))
+        && (!data.keys().hasAny(['pins']) || isValidPinArray(data.pins))
+        && (!data.keys().hasAny(['svgData']) || (data.svgData is map && data.svgData.keys().size() <= 20))
         && isValidId(data.updatedBy) && data.updatedBy == request.auth.uid
         && data.updatedAt is timestamp;
     }
@@ -139,6 +207,8 @@ service cloud.firestore {
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'className', 'seenQuestionIds', 'updatedAt'])) ||
           (isOwner(studentId) && (
             incoming().diff(existing()).affectedKeys().hasOnly(['seenQuestionIds', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['readTopicIds', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['seenQuestionIds', 'readTopicIds', 'updatedAt']) ||
             incoming().diff(existing()).affectedKeys().hasOnly(['name', 'className', 'updatedAt'])
           ))
         );
@@ -169,11 +239,35 @@ service cloud.firestore {
         && isValidAppSettings(incoming())
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'quizDurationSeconds', 'questionsPerQuiz', 'biologyEnabled', 'chemistryEnabled',
-          'physicsEnabled', 'quizzesEnabled', 'allowRetry', 'showRankings',
-          'announcement', 'updatedBy', 'updatedAt'
+          'quizDurationSeconds', 'questionsPerQuiz', 'secondsPer10Questions', 'requireNotesBeforeQuiz',
+          'biologyEnabled', 'chemistryEnabled', 'physicsEnabled', 'quizzesEnabled', 'gamesEnabled',
+          'studyHubEnabled', 'bio3dEnabled', 'allowRetry', 'showRankings', 'announcement',
+          'updatedBy', 'updatedAt'
         ]);
       allow delete: if false;
+    }
+
+    match /questionBank/{questionId} {
+      allow get: if isValidId(questionId) && isSignedIn();
+      allow list: if isSignedIn() && resource.data.section in ['biology', 'chemistry', 'physics'];
+      allow create: if isValidId(questionId)
+        && isAdmin()
+        && isValidQuestionEntry(incoming(), questionId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(questionId)
+        && isAdmin()
+        && isValidQuestionEntry(incoming(), questionId)
+        && incoming().id == existing().id
+        && incoming().isCustom == existing().isCustom
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'section', 'topicId', 'topicTitle', 'format', 'prompt', 'explanation',
+          'disabled', 'diagramType', 'diagramCaption', 'diagramImageUrl',
+          'options', 'correctOption', 'blankSentence', 'acceptedAnswers',
+          'matchLeftItems', 'matchRightItems', 'labelBank', 'pins', 'svgData',
+          'updatedBy', 'updatedAt'
+        ]);
+      allow delete: if isValidId(questionId) && isAdmin();
     }
   }
 }

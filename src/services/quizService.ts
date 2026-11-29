@@ -12,6 +12,7 @@ import {
 import { getQuestionsBySection, QUESTION_BY_ID } from '../data/quizBank.ts';
 import { SYLLABUS_TOPICS } from '../data/syllabus.ts';
 import { db, handleFirestoreError, OperationType } from '../firebase.ts';
+import { getMergedQuestionBank } from './questionAdminService.ts';
 import type {
   ClientQuizQuestion,
   GradedQuestionResult,
@@ -121,6 +122,34 @@ function gradeQuestion(q: QuizQuestion, rawAns: StudentAnswerValue | undefined):
   };
 }
 
+function hashStudentCohort(studentId: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < studentId.length; i++) {
+    hash ^= studentId.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return Math.abs(hash);
+}
+
+/**
+ * Rotates an array by a student-unique cohort offset and shuffles each cohort slice
+ * so different students starting simultaneously receive non-overlapping question sets.
+ */
+function selectDisjointForStudent(
+  items: QuizQuestion[],
+  studentId: string,
+  needed: number,
+): QuizQuestion[] {
+  if (items.length <= needed) return shuffleArray(items);
+  const sorted = [...items].sort((a, b) => a.id.localeCompare(b.id));
+  const cohortStep = Math.max(1, Math.floor(sorted.length / Math.max(2, Math.floor(sorted.length / needed))));
+  const offset = (hashStudentCohort(studentId) * Math.min(needed, cohortStep)) % sorted.length;
+  const rotated = [...sorted.slice(offset), ...sorted.slice(0, offset)];
+  const primaryWindow = shuffleArray(rotated.slice(0, needed));
+  const remainder = shuffleArray(rotated.slice(needed));
+  return [...primaryWindow, ...remainder];
+}
+
 export async function startQuizSession(params: {
   studentId: string;
   section: ScienceSection;
@@ -130,10 +159,9 @@ export async function startQuizSession(params: {
   durationSeconds?: number;
 }): Promise<{ durationSeconds: number; questions: ClientQuizQuestion[] }> {
   const { studentId, section, topicId, format } = params;
-  const targetCount = Math.max(5, Math.min(15, Math.round(params.questionCount || 15)));
-  const targetDuration = Math.max(60, Math.min(600, Math.round(params.durationSeconds || 300)));
+  const targetCount = Math.max(10, Math.min(55, Math.round(params.questionCount || 10)));
+  const targetDuration = Math.max(60, Math.min(7200, Math.round(params.durationSeconds || 300)));
   let seenIds: string[] = [];
-  const studentPath = `students/${studentId}`;
   try {
     const snap = await getDoc(doc(db, 'students', studentId));
     if (snap.exists()) {
@@ -148,32 +176,59 @@ export async function startQuizSession(params: {
   }
 
   // Strict single-section isolation: Biology, Chemistry, and Physics never mix
-  const sectionPool = getQuestionsBySection(section);
-  let pool = topicId === 'all' ? sectionPool : sectionPool.filter((q) => q.topicId === topicId);
+  const mergedAll = await getMergedQuestionBank();
+  const sectionPool = mergedAll.filter((q) => q.section === section);
+  const topicPool = topicId === 'all' ? sectionPool : sectionPool.filter((q) => q.topicId === topicId);
 
+  let orderedPool: QuizQuestion[] = [];
   if (format !== 'mixed') {
-    const formatMatched = pool.filter((q) => q.format === format);
-    if (formatMatched.length >= targetCount) {
-      pool = formatMatched;
-    } else if (topicId !== 'all') {
-      const sameFormatInSection = sectionPool.filter((q) => q.format === format && q.topicId !== topicId);
-      const sameTopicOtherFormats = pool.filter((q) => q.format !== format);
-      pool = [...formatMatched, ...shuffleArray(sameTopicOtherFormats), ...shuffleArray(sameFormatInSection)];
-    } else {
-      pool = formatMatched;
+    const topicFormatMatched = topicPool.filter((q) => q.format === format);
+    const sectionFormatMatched = sectionPool.filter((q) => q.format === format && q.topicId !== topicId);
+    const topicOtherFormats = topicPool.filter((q) => q.format !== format);
+    const sectionOtherFormats = sectionPool.filter((q) => q.format !== format && q.topicId !== topicId);
+    orderedPool = [
+      ...topicFormatMatched,
+      ...(topicId !== 'all' ? sectionFormatMatched : []),
+      ...topicOtherFormats,
+      ...(topicId !== 'all' ? sectionOtherFormats : []),
+    ];
+  } else {
+    const otherInSection = topicId === 'all' ? [] : sectionPool.filter((q) => q.topicId !== topicId);
+    orderedPool = [...topicPool, ...otherInSection];
+  }
+
+  // Deduplicate keeping priority order
+  const uniquePool: QuizQuestion[] = [];
+  const seenPoolIds = new Set<string>();
+  for (const q of orderedPool) {
+    if (!seenPoolIds.has(q.id)) {
+      seenPoolIds.add(q.id);
+      uniquePool.push(q);
     }
-  } else if (topicId !== 'all' && pool.length < targetCount) {
-    const otherInSection = shuffleArray(sectionPool.filter((q) => q.topicId !== topicId));
-    pool = [...pool, ...otherInSection];
   }
 
   const seenSet = new Set(seenIds);
-  const unseen = shuffleArray(pool.filter((q) => !seenSet.has(q.id)));
-  const seen = shuffleArray(pool.filter((q) => seenSet.has(q.id)));
+  const unseenRaw = uniquePool.filter((q) => !seenSet.has(q.id));
+  const seenRaw = uniquePool.filter((q) => seenSet.has(q.id));
+
+  // If choosing a specific format (like MCQ or Fill), prioritise format matches first,
+  // then supplement cleanly up to targetCount while keeping student-unique non-overlapping picks
+  const primaryPool = format !== 'mixed'
+    ? unseenRaw.filter((q) => q.format === format)
+    : unseenRaw;
+  const fallbackPool = format !== 'mixed'
+    ? unseenRaw.filter((q) => q.format !== format)
+    : [];
+
+  const prioritizedUnseen = [
+    ...selectDisjointForStudent(primaryPool, studentId, targetCount),
+    ...selectDisjointForStudent(fallbackPool, studentId, Math.max(0, targetCount - primaryPool.length)),
+  ];
+  const prioritizedSeen = selectDisjointForStudent(seenRaw, studentId, targetCount);
 
   const selected: QuizQuestion[] = [];
   const selectedIds = new Set<string>();
-  for (const q of [...unseen, ...seen]) {
+  for (const q of [...prioritizedUnseen, ...prioritizedSeen]) {
     if (selected.length >= targetCount) break;
     if (!selectedIds.has(q.id)) {
       selectedIds.add(q.id);
@@ -183,21 +238,23 @@ export async function startQuizSession(params: {
 
   return {
     durationSeconds: targetDuration,
-    questions: selected.map(sanitizeQuestion),
+    questions: shuffleArray(selected).map(sanitizeQuestion),
   };
 }
 
-export function buildRetryQuiz(questionIds: string[], durationSeconds = 300): {
+export async function buildRetryQuiz(questionIds: string[], durationSeconds = 300): Promise<{
   durationSeconds: number;
   questions: ClientQuizQuestion[];
-} {
+}> {
+  const merged = await getMergedQuestionBank({ includeDisabled: true });
+  const lookup = new Map(merged.map((q) => [q.id, q]));
   const questions: ClientQuizQuestion[] = [];
   for (const id of questionIds) {
-    const q = QUESTION_BY_ID.get(id);
+    const q = lookup.get(id) || QUESTION_BY_ID.get(id);
     if (q) questions.push(sanitizeQuestion(q));
   }
   return {
-    durationSeconds: Math.max(60, Math.min(600, Math.round(durationSeconds))),
+    durationSeconds: Math.max(60, Math.min(7200, Math.round(durationSeconds))),
     questions: shuffleArray(questions),
   };
 }
@@ -221,7 +278,10 @@ export async function submitQuizSession(params: {
   wrongQuestionIds: string[];
 }> {
   const { student, section, topicId, format, questionIds, answers, isRetry } = params;
-  const elapsedSeconds = Math.max(0, Math.min(600, Math.round(params.elapsedSeconds || 0)));
+  const elapsedSeconds = Math.max(0, Math.min(7200, Math.round(params.elapsedSeconds || 0)));
+
+  const merged = await getMergedQuestionBank({ includeDisabled: true });
+  const lookup = new Map(merged.map((q) => [q.id, q]));
 
   const results: GradedQuestionResult[] = [];
   const wrongQuestionIds: string[] = [];
@@ -229,7 +289,7 @@ export async function submitQuizSession(params: {
   let score = 0;
 
   for (const qId of questionIds) {
-    const q = QUESTION_BY_ID.get(qId);
+    const q = lookup.get(qId) || QUESTION_BY_ID.get(qId);
     if (!q || q.section !== section) continue;
     const graded = gradeQuestion(q, answers[qId]);
     results.push(graded);
@@ -241,7 +301,7 @@ export async function submitQuizSession(params: {
     }
   }
 
-  const total = Math.max(1, Math.min(15, results.length));
+  const total = Math.max(1, Math.min(55, results.length));
   const clampedScore = Math.max(0, Math.min(total, score));
   const percentage = Math.round((clampedScore / total) * 100);
 
@@ -394,6 +454,7 @@ export async function fetchRankingsFromFirestore(params: {
     }, relevant[0]);
 
     const avgPct = Math.round(relevant.reduce((acc, a) => acc + a.percentage, 0) / relevant.length);
+    const avgTimeSeconds = Math.round(relevant.reduce((acc, a) => acc + a.elapsedSeconds, 0) / relevant.length);
     const avgOf = (list: FirestoreAttemptRecord[]) =>
       list.length > 0 ? Math.round(list.reduce((acc, a) => acc + a.percentage, 0) / list.length) : null;
 
@@ -407,6 +468,7 @@ export async function fetchRankingsFromFirestore(params: {
       averagePercentage: avgPct,
       quizzesCompleted: relevant.length,
       bestTimeSeconds: bestAttempt.elapsedSeconds,
+      avgTimeSeconds,
       biologyAvg: avgOf(studentAttempts.filter((a) => a.section === 'biology')),
       chemistryAvg: avgOf(studentAttempts.filter((a) => a.section === 'chemistry')),
       physicsAvg: avgOf(studentAttempts.filter((a) => a.section === 'physics')),

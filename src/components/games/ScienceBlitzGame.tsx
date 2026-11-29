@@ -10,6 +10,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { getQuestionsBySection } from '../../data/quizBank.ts';
+import { getMergedQuestionBank } from '../../services/questionAdminService.ts';
 import type { QuizQuestion, ScienceSection } from '../../types.ts';
 import { playCorrectSound, playVictorySound, playWrongSound } from '../../utils/soundFx.ts';
 import { DiagramRenderer } from '../DiagramRenderer.tsx';
@@ -98,7 +99,39 @@ export const ScienceBlitzGame: React.FC<ScienceBlitzGameProps> = ({
   };
 
   useEffect(() => {
+    let active = true;
     restartGame();
+    void getMergedQuestionBank()
+      .then((merged) => {
+        if (!active) return;
+        const mcqs = merged.filter(
+          (q) =>
+            q.section === section &&
+            q.format === 'mcq' &&
+            Array.isArray(q.options) &&
+            q.options.length >= 2 &&
+            q.correctOption,
+        );
+        if (mcqs.length > 0) {
+          setDeck(
+            shuffle(mcqs).map((q) => ({
+              id: q.id,
+              topicTitle: q.topicTitle,
+              prompt: q.prompt,
+              options: shuffle(q.options!),
+              correctOption: q.correctOption!,
+              explanation: q.explanation,
+              diagram: q.diagram,
+            })),
+          );
+        }
+      })
+      .catch(() => {
+        // Keep local deck fallback
+      });
+    return () => {
+      active = false;
+    };
   }, [section]);
 
   useEffect(() => {
@@ -292,61 +325,64 @@ export const ScienceBlitzGame: React.FC<ScienceBlitzGameProps> = ({
           )}
         </div>
       ) : currentQuestion ? (
-        <div className="grid lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-4">
-            <DiagramRenderer diagram={currentQuestion.diagram} />
-          </div>
-
-          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+        <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+          <div className="p-5 sm:p-6 bg-slate-50/70 border-b border-slate-200 space-y-1.5">
             <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
               <span>{currentQuestion.topicTitle}</span>
               <span className="font-mono tabular-nums">Card #{idx + 1}</span>
             </div>
-
             <h3 className="font-display text-lg sm:text-xl font-bold text-slate-900 leading-snug">
               {currentQuestion.prompt}
             </h3>
+          </div>
 
-            <div className="space-y-2.5">
-              {currentQuestion.options.map((opt, oIdx) => {
-                const isCorrectOpt = feedback && opt === currentQuestion.correctOption;
-                return (
-                  <button
-                    key={opt}
-                    type="button"
-                    disabled={feedback !== null}
-                    onClick={() => handleChoose(opt)}
-                    className={`w-full text-left px-4 py-3 rounded-xl border text-sm transition-colors flex items-start gap-3 cursor-pointer ${
-                      isCorrectOpt
-                        ? 'bg-emerald-50 border-emerald-500 text-emerald-950 font-semibold'
-                        : 'bg-white border-slate-200 hover:bg-slate-50 text-slate-800'
-                    }`}
-                  >
-                    <span className="font-mono text-xs font-bold text-slate-400 mt-0.5">
-                      {String.fromCharCode(65 + oIdx)}
-                    </span>
-                    <span>{opt}</span>
-                  </button>
-                );
-              })}
+          <div className="p-5 sm:p-6 grid lg:grid-cols-12 gap-6 items-start">
+            <div className="lg:col-span-5">
+              <DiagramRenderer diagram={currentQuestion.diagram} />
             </div>
 
-            {feedback && (
-              <div
-                className={`p-3 rounded-lg border text-xs font-semibold flex items-center gap-2 ${
-                  feedback.ok
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                    : 'bg-red-50 border-red-200 text-red-800'
-                }`}
-              >
-                {feedback.ok ? (
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                ) : (
-                  <XCircle className="w-4 h-4 shrink-0" />
-                )}
-                <span>{feedback.text}</span>
+            <div className="lg:col-span-7 space-y-3">
+              <div className="space-y-2.5">
+                {currentQuestion.options.map((opt, oIdx) => {
+                  const isCorrectOpt = feedback && opt === currentQuestion.correctOption;
+                  return (
+                    <button
+                      key={opt}
+                      type="button"
+                      disabled={feedback !== null}
+                      onClick={() => handleChoose(opt)}
+                      className={`w-full text-left px-4 py-3 rounded-xl border text-sm transition-colors flex items-start gap-3 cursor-pointer ${
+                        isCorrectOpt
+                          ? 'bg-emerald-50 border-emerald-500 text-emerald-950 font-semibold'
+                          : 'bg-white border-slate-200 hover:bg-slate-50 text-slate-800'
+                      }`}
+                    >
+                      <span className="font-mono text-xs font-bold text-slate-400 mt-0.5">
+                        {String.fromCharCode(65 + oIdx)}
+                      </span>
+                      <span>{opt}</span>
+                    </button>
+                  );
+                })}
               </div>
-            )}
+
+              {feedback && (
+                <div
+                  className={`p-3 rounded-lg border text-xs font-semibold flex items-center gap-2 ${
+                    feedback.ok
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : 'bg-red-50 border-red-200 text-red-800'
+                  }`}
+                >
+                  {feedback.ok ? (
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <XCircle className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>{feedback.text}</span>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       ) : null}

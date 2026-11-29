@@ -139,16 +139,28 @@ export interface StudentProfile {
   className: string;
   email?: string;
   role: UserRole;
+  readTopicIds?: string[];
   createdAt: string;
+}
+
+export interface ManagedQuizQuestion extends QuizQuestion {
+  disabled?: boolean;
+  isCustom?: boolean;
+  isModified?: boolean;
 }
 
 export interface AppSettings {
   quizDurationSeconds: number;
   questionsPerQuiz: number;
+  secondsPer10Questions: number;
+  requireNotesBeforeQuiz: boolean;
   biologyEnabled: boolean;
   chemistryEnabled: boolean;
   physicsEnabled: boolean;
   quizzesEnabled: boolean;
+  gamesEnabled: boolean;
+  studyHubEnabled: boolean;
+  bio3dEnabled: boolean;
   allowRetry: boolean;
   showRankings: boolean;
   announcement: string;
@@ -165,6 +177,7 @@ export interface RankingEntry {
   averagePercentage: number;
   quizzesCompleted: number;
   bestTimeSeconds: number;
+  avgTimeSeconds?: number;
   biologyAvg?: number | null;
   chemistryAvg?: number | null;
   physicsAvg?: number | null;

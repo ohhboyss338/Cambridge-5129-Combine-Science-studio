@@ -4,10 +4,16 @@ import {
   ArrowLeft,
   ArrowRight,
   Atom,
+  BookOpen,
   CheckCircle2,
+  CheckSquare,
   Clock,
   Dna,
+  Edit3,
   Gamepad2,
+  Layers,
+  Lock,
+  LogOut,
   Play,
   RotateCcw,
   Send,
@@ -22,7 +28,7 @@ import {
   startQuizSession,
   submitQuizSession,
 } from '../services/quizService.ts';
-import { DEFAULT_APP_SETTINGS } from '../services/adminService.ts';
+import { computeQuizDurationSeconds, DEFAULT_APP_SETTINGS } from '../services/adminService.ts';
 import type {
   AppSettings,
   ClientQuizQuestion,
@@ -40,7 +46,8 @@ interface QuizArenaProps {
   appSettings?: AppSettings;
   initialSection?: ScienceSection;
   initialTopicId?: string;
-  onOpenRankings: () => void;
+  onOpenStudyNotes: (section: ScienceSection, topicId: string) => void;
+  onOpenRankings: (scope?: 'overall' | ScienceSection | 'topic', topicId?: string) => void;
 }
 
 type FormatOption = 'mixed' | QuestionFormat;
@@ -62,23 +69,29 @@ function formatTimer(seconds: number): string {
 }
 
 const FORMAT_LABELS: Record<FormatOption, string> = {
-  mixed: 'All 4 Formats Mixed',
-  mcq: 'Multiple Choice',
+  mcq: 'Multiple Choice (MCQ)',
   fill: 'Fill in the Blank',
+  mixed: 'All 4 Formats Mixed',
   matching: 'Matching Pairs',
   labelling: 'Diagram Labelling',
 };
+
+const QUESTION_COUNT_PRESETS = [10, 15, 20, 30, 45, 55];
 
 export const QuizArena: React.FC<QuizArenaProps> = ({
   student,
   appSettings = DEFAULT_APP_SETTINGS,
   initialSection = 'biology',
   initialTopicId = 'all',
+  onOpenStudyNotes,
   onOpenRankings,
 }) => {
   const [section, setSection] = useState<ScienceSection>(initialSection);
   const [topicId, setTopicId] = useState<string>(initialTopicId);
-  const [format, setFormat] = useState<FormatOption>('mixed');
+  const [format, setFormat] = useState<FormatOption>('mcq');
+  const [questionCount, setQuestionCount] = useState<number>(() =>
+    Math.max(10, Math.min(55, appSettings.questionsPerQuiz || 10)),
+  );
   const [arenaMode, setArenaMode] = useState<'exam' | 'games'>('exam');
 
   const [phase, setPhase] = useState<'setup' | 'active' | 'results'>('setup');
@@ -86,12 +99,17 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
   const [currentIdx, setCurrentIdx] = useState(0);
   const [answers, setAnswers] = useState<Record<string, StudentAnswerValue>>({});
   const [activePin, setActivePin] = useState<number | null>(1);
-  const [secondsLeft, setSecondsLeft] = useState(appSettings.quizDurationSeconds);
-  const [activeDuration, setActiveDuration] = useState(appSettings.quizDurationSeconds);
+  const computedDurationSeconds = useMemo(
+    () => computeQuizDurationSeconds(questionCount, appSettings.secondsPer10Questions),
+    [questionCount, appSettings.secondsPer10Questions],
+  );
+  const [secondsLeft, setSecondsLeft] = useState(computedDurationSeconds);
+  const [activeDuration, setActiveDuration] = useState(computedDurationSeconds);
   const [isRetry, setIsRetry] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [resultData, setResultData] = useState<QuizResultPayload | null>(null);
+  const [confirmExit, setConfirmExit] = useState(false);
 
   const isTeacher = student.role === 'teacher';
   const isSectionDisabledForStudent =
@@ -115,6 +133,17 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
     () => SYLLABUS_TOPICS.filter((t) => t.section === section),
     [section],
   );
+
+  const readTopicSet = useMemo(() => new Set(student.readTopicIds || []), [student.readTopicIds]);
+  const sectionReadCount = useMemo(
+    () => sectionTopics.filter((t) => readTopicSet.has(t.id)).length,
+    [sectionTopics, readTopicSet],
+  );
+  const mustReadFirst = !isTeacher && appSettings.requireNotesBeforeQuiz;
+  const isNotesGateLocked =
+    mustReadFirst &&
+    (topicId === 'all' ? sectionReadCount === 0 : !readTopicSet.has(topicId));
+  const targetTopicForNotes = topicId === 'all' ? sectionTopics[0]?.id || 'bio-1' : topicId;
 
   const handleChangeSection = (nextSection: ScienceSection) => {
     setSection(nextSection);
@@ -175,6 +204,10 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
       setError('This quiz section is currently paused by your teacher.');
       return;
     }
+    if (isNotesGateLocked) {
+      setError('Please read the Mind Map & Notes for this topic first before answering the quiz.');
+      return;
+    }
     setLoading(true);
     setError('');
     try {
@@ -183,17 +216,18 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
         section,
         topicId,
         format,
-        questionCount: appSettings.questionsPerQuiz,
-        durationSeconds: appSettings.quizDurationSeconds,
+        questionCount,
+        durationSeconds: computedDurationSeconds,
       });
       setQuestions(data.questions || []);
       setCurrentIdx(0);
       setAnswers({});
       setActivePin(1);
-      setActiveDuration(data.durationSeconds || appSettings.quizDurationSeconds);
-      setSecondsLeft(data.durationSeconds || appSettings.quizDurationSeconds);
+      setActiveDuration(data.durationSeconds || computedDurationSeconds);
+      setSecondsLeft(data.durationSeconds || computedDurationSeconds);
       setIsRetry(false);
       setResultData(null);
+      setConfirmExit(false);
       setPhase('active');
     } catch {
       setError('Unable to load quiz questions. Please check your connection and try again.');
@@ -202,23 +236,44 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
     }
   };
 
-  const retryWrongQuestions = () => {
+  const handleExitQuiz = () => {
+    setConfirmExit(false);
+    setPhase('setup');
+    setQuestions([]);
+    setAnswers({});
+    setCurrentIdx(0);
+    setActivePin(1);
+    setResultData(null);
+    setError('');
+  };
+
+  const retryWrongQuestions = async () => {
     if (!resultData || resultData.wrongQuestionIds.length === 0) return;
     setError('');
-    const data = buildRetryQuiz(resultData.wrongQuestionIds, appSettings.quizDurationSeconds);
-    if (data.questions.length === 0) {
-      setError('No valid wrong questions found for retry.');
-      return;
+    setLoading(true);
+    try {
+      const retryDuration = computeQuizDurationSeconds(
+        Math.max(10, resultData.wrongQuestionIds.length),
+        appSettings.secondsPer10Questions,
+      );
+      const data = await buildRetryQuiz(resultData.wrongQuestionIds, retryDuration);
+      if (data.questions.length === 0) {
+        setError('No valid wrong questions found for retry.');
+        return;
+      }
+      setQuestions(data.questions);
+      setCurrentIdx(0);
+      setAnswers({});
+      setActivePin(1);
+      setActiveDuration(data.durationSeconds || retryDuration);
+      setSecondsLeft(data.durationSeconds || retryDuration);
+      setIsRetry(true);
+      setResultData(null);
+      setConfirmExit(false);
+      setPhase('active');
+    } finally {
+      setLoading(false);
     }
-    setQuestions(data.questions);
-    setCurrentIdx(0);
-    setAnswers({});
-    setActivePin(1);
-    setActiveDuration(data.durationSeconds || appSettings.quizDurationSeconds);
-    setSecondsLeft(data.durationSeconds || appSettings.quizDurationSeconds);
-    setIsRetry(true);
-    setResultData(null);
-    setPhase('active');
   };
 
   const isQuestionAnswered = (q: ClientQuizQuestion): boolean => {
@@ -241,42 +296,74 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
   if (phase === 'setup') {
     return (
       <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-6">
-        <div className="border-b border-slate-200 pb-5 flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div className="bg-gradient-to-r from-emerald-50/70 via-white to-sky-50/70 border border-slate-200 rounded-2xl p-6 space-y-5">
           <div>
             <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
-              {arenaMode === 'exam' ? 'Timed Combined Science Quiz Arena' : 'Combined Science Quiz Games'}
+              {arenaMode === 'exam' ? 'Classic Quiz Arena' : 'Combined Science Games (5)'}
             </h1>
             <p className="text-sm text-slate-600 mt-1">
               {arenaMode === 'exam'
-                ? `${appSettings.questionsPerQuiz} randomized questions · ${formatTimer(appSettings.quizDurationSeconds)} timer · Non-repeating pool per student · Strictly single-section.`
-                : '4 interactive syllabus games covering Biology, Chemistry, and Physics without mixing sections.'}
+                ? `Choose MCQ, Fill in the Blank, or Mix · 10–55 questions · ${formatTimer(appSettings.secondsPer10Questions)} per 10 questions.`
+                : '5 fun interactive games covering Biology, Chemistry, and Physics without mixing sections.'}
             </p>
           </div>
 
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl shrink-0">
+          {/* Clear Separate Mode Chooser: Classic Quiz vs Science Games */}
+          <div className="grid sm:grid-cols-2 gap-3">
             <button
               type="button"
               onClick={() => setArenaMode('exam')}
-              className={`px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`p-4 rounded-xl border text-left transition-all cursor-pointer flex items-start gap-3 ${
                 arenaMode === 'exam'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'border-emerald-600 bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-sm'
+                  : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-800'
               }`}
             >
-              <Timer className="w-3.5 h-3.5" />
-              <span>Timed Exam Quiz</span>
+              <div
+                className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${
+                  arenaMode === 'exam' ? 'bg-white/20 text-white' : 'bg-emerald-50 text-emerald-700'
+                }`}
+              >
+                <Timer className="w-5 h-5" />
+              </div>
+              <div>
+                <p className="font-display text-base font-bold">Classic Quiz</p>
+                <p
+                  className={`text-xs mt-0.5 ${
+                    arenaMode === 'exam' ? 'text-emerald-50' : 'text-slate-500'
+                  }`}
+                >
+                  Choose MCQ, Fill in the Blank, or Mix · 10–55 timed questions
+                </p>
+              </div>
             </button>
+
             <button
               type="button"
               onClick={() => setArenaMode('games')}
-              className={`px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`p-4 rounded-xl border text-left transition-all cursor-pointer flex items-start gap-3 ${
                 arenaMode === 'games'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'border-sky-600 bg-gradient-to-r from-sky-600 to-indigo-600 text-white shadow-sm'
+                  : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-800'
               }`}
             >
-              <Gamepad2 className="w-3.5 h-3.5" />
-              <span>Science Games (4)</span>
+              <div
+                className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${
+                  arenaMode === 'games' ? 'bg-white/20 text-white' : 'bg-sky-50 text-sky-700'
+                }`}
+              >
+                <Gamepad2 className="w-5 h-5" />
+              </div>
+              <div>
+                <p className="font-display text-base font-bold">Science Games (5)</p>
+                <p
+                  className={`text-xs mt-0.5 ${
+                    arenaMode === 'games' ? 'text-sky-50' : 'text-slate-500'
+                  }`}
+                >
+                  Diagram Label Fill-in-Blank, Memory Flip, 60s Blitz, Pathway & Classifier
+                </p>
+              </div>
             </button>
           </div>
         </div>
@@ -334,9 +421,16 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
 
           {/* Step 2: Topic Selection (within the chosen section only) */}
           <div className="space-y-2">
-            <label htmlFor="quiz-topic-select" className="block text-sm font-semibold text-slate-900">
-              2. Select Topic Scope (Within {section.charAt(0).toUpperCase() + section.slice(1)} Only)
-            </label>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label htmlFor="quiz-topic-select" className="block text-sm font-semibold text-slate-900">
+                2. Select Topic Scope (Within {section.charAt(0).toUpperCase() + section.slice(1)} Only)
+              </label>
+              {!isTeacher && (
+                <span className="text-xs font-medium text-slate-500">
+                  {sectionReadCount}/{sectionTopics.length} topics read
+                </span>
+              )}
+            </div>
             <select
               id="quiz-topic-select"
               value={topicId}
@@ -344,39 +438,169 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
               className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900"
             >
               <option value="all">
-                Mix All {section.charAt(0).toUpperCase() + section.slice(1)} Topics (15 Random Questions)
+                Mix All {section.charAt(0).toUpperCase() + section.slice(1)} Topics ({questionCount} Random Questions)
               </option>
-              {sectionTopics.map((t) => (
-                <option key={t.id} value={t.id}>
-                  Topic {t.number}: {t.title}
-                </option>
-              ))}
+              {sectionTopics.map((t) => {
+                const readMark = !isTeacher && readTopicSet.has(t.id) ? ' ✓ Notes Read' : !isTeacher && mustReadFirst ? ' (Read Notes First)' : '';
+                return (
+                  <option key={t.id} value={t.id}>
+                    Topic {t.number}: {t.title}{readMark}
+                  </option>
+                );
+              })}
             </select>
           </div>
 
-          {/* Step 3: Question Format */}
+          {/* Step 1 Reading Gate Warning if Student hasn't read Notes & Mind Map */}
+          {isNotesGateLocked && (
+            <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <Lock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <p className="text-xs font-bold text-amber-900">
+                    Read Mind Map & Notes First to Unlock This Quiz
+                  </p>
+                  <p className="text-xs text-amber-800">
+                    {topicId === 'all'
+                      ? `Read at least 1 ${section} topic in Study Hub (Mind Map + Notes) before taking a mixed quiz.`
+                      : 'Open this topic in Study Hub, read the mind map and notes, and click "I Have Read These Notes" to unlock.'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => onOpenStudyNotes(section, targetTopicForNotes)}
+                className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer whitespace-nowrap"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>Read Notes & Mind Map First →</span>
+              </button>
+            </div>
+          )}
+
+          {/* Step 3: Clearly Separated Question Mode (MCQ vs Fill in the Blank vs Mix) */}
           <div className="space-y-3">
             <label className="block text-sm font-semibold text-slate-900">
-              3. Choose Question Format
+              3. Choose Classic Quiz Question Type
             </label>
-            <div className="grid sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
-              {(Object.keys(FORMAT_LABELS) as FormatOption[]).map((fmt) => {
+
+            <div className="grid sm:grid-cols-3 gap-3">
+              {(
+                [
+                  {
+                    id: 'mcq',
+                    title: 'MCQ (Multiple Choice)',
+                    desc: 'Select 1 correct option from 4 shuffled choices',
+                    icon: CheckSquare,
+                    activeCls: 'border-emerald-600 bg-emerald-50 text-emerald-950',
+                  },
+                  {
+                    id: 'fill',
+                    title: 'Fill in the Blank',
+                    desc: 'Type the missing scientific term, formula, or value',
+                    icon: Edit3,
+                    activeCls: 'border-sky-600 bg-sky-50 text-sky-950',
+                  },
+                  {
+                    id: 'mixed',
+                    title: 'Mix (All Formats)',
+                    desc: 'Balanced mix of MCQ, Fill in the Blank, Matching & Diagrams',
+                    icon: Layers,
+                    activeCls: 'border-indigo-600 bg-indigo-50 text-indigo-950',
+                  },
+                ] as const
+              ).map((item) => {
+                const Icon = item.icon;
+                const active = format === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setFormat(item.id)}
+                    className={`p-4 rounded-xl border text-left transition-colors cursor-pointer flex items-start gap-3 ${
+                      active
+                        ? item.activeCls
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    <Icon className="w-5 h-5 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-display text-sm font-bold">{item.title}</p>
+                      <p className="text-xs opacity-80 mt-0.5">{item.desc}</p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <span className="text-xs text-slate-500 font-medium">
+                Or practice a focused visual format:
+              </span>
+              {(['matching', 'labelling'] as const).map((fmt) => {
                 const active = format === fmt;
                 return (
                   <button
                     key={fmt}
                     type="button"
                     onClick={() => setFormat(fmt)}
-                    className={`px-3.5 py-2.5 rounded-lg border text-xs font-semibold text-center transition-colors cursor-pointer ${
+                    className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
                       active
                         ? 'bg-slate-900 text-white border-slate-900'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                     }`}
                   >
                     {FORMAT_LABELS[fmt]}
                   </button>
                 );
               })}
+            </div>
+          </div>
+
+          {/* Step 4: Number of Questions (10–55) & Auto-Calculated Timer */}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label htmlFor="quiz-count-slider" className="block text-sm font-semibold text-slate-900">
+                4. Choose Number of Questions (10 – 55)
+              </label>
+              <span className="inline-flex items-center gap-1.5 text-xs font-mono font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-lg">
+                <Clock className="w-3.5 h-3.5" />
+                <span>
+                  {questionCount} Questions · {formatTimer(computedDurationSeconds)} Timer ({Math.round(appSettings.secondsPer10Questions / 60)} min / 10 Qs)
+                </span>
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {QUESTION_COUNT_PRESETS.map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setQuestionCount(preset)}
+                  className={`px-3 py-1.5 rounded-lg border text-xs font-mono font-semibold transition-colors cursor-pointer ${
+                    questionCount === preset
+                      ? 'bg-emerald-700 text-white border-emerald-700'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  {preset} Qs
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-4 pt-1">
+              <span className="text-xs font-mono text-slate-500">10</span>
+              <input
+                id="quiz-count-slider"
+                type="range"
+                min={10}
+                max={55}
+                step={1}
+                value={questionCount}
+                onChange={(e) => setQuestionCount(Number(e.target.value))}
+                className="flex-1 accent-emerald-700 cursor-pointer"
+              />
+              <span className="text-xs font-mono text-slate-500">55</span>
             </div>
           </div>
 
@@ -389,21 +613,23 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
 
           <div className="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-t border-slate-200">
             <div className="text-xs text-slate-500">
-              Each student receives randomized, unseen questions and shuffled choices.
+              Randomized per student so classmates receive different questions & shuffled choices.
             </div>
             <button
               type="button"
               onClick={startQuiz}
-              disabled={loading || isSectionDisabledForStudent}
+              disabled={loading || isSectionDisabledForStudent || isNotesGateLocked}
               className="px-6 py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
             >
               <Play className="w-4 h-4" />
               <span>
                 {isSectionDisabledForStudent
                   ? 'Quiz Paused by Teacher'
-                  : loading
-                    ? 'Preparing Quiz...'
-                    : `Start ${appSettings.questionsPerQuiz}-Question Quiz (${formatTimer(appSettings.quizDurationSeconds)})`}
+                  : isNotesGateLocked
+                    ? 'Read Notes First to Unlock'
+                    : loading
+                      ? 'Preparing Quiz...'
+                      : `Start ${questionCount}-Question Quiz (${formatTimer(computedDurationSeconds)})`}
               </span>
             </button>
           </div>
@@ -426,11 +652,11 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
 
     return (
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-5">
-        {/* Quiz Top Status Header */}
+        {/* Quiz Top Status Header with Timer & Exit Quiz Button */}
         <div className="bg-white border border-slate-200 rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3 text-sm">
+          <div className="flex flex-wrap items-center gap-3 text-sm">
             <span className="font-display font-bold text-slate-900 capitalize">
-              {section} Quiz
+              {section} Classic Quiz
             </span>
             <span aria-hidden="true" className="text-slate-300">·</span>
             <span className="text-slate-600 font-mono tabular-nums">
@@ -444,7 +670,7 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-3">
             <span className="text-xs text-slate-500 font-mono tabular-nums">
               {answeredCount}/{questions.length} answered
             </span>
@@ -458,6 +684,35 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
               <Clock className="w-4 h-4" />
               <span>{formatTimer(secondsLeft)}</span>
             </div>
+
+            {!confirmExit ? (
+              <button
+                type="button"
+                onClick={() => setConfirmExit(true)}
+                className="px-3 py-1.5 rounded-lg border border-red-200 bg-red-50/70 hover:bg-red-100 text-red-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Exit Quiz</span>
+              </button>
+            ) : (
+              <div className="flex items-center gap-1.5 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1">
+                <span className="text-xs font-semibold text-red-900">Leave quiz?</span>
+                <button
+                  type="button"
+                  onClick={handleExitQuiz}
+                  className="px-2.5 py-1 rounded bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer"
+                >
+                  Confirm Exit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmExit(false)}
+                  className="px-2.5 py-1 rounded bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-medium cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
@@ -488,28 +743,30 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
           })}
         </div>
 
-        {/* Main Split Question Area: Visual Diagram Left + Interactive Prompt Right */}
-        <div className="grid lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-6 bg-white border border-slate-200 rounded-xl p-4 sm:p-5">
-            <DiagramRenderer
-              diagram={q.diagram}
-              activePinNumber={q.format === 'labelling' ? activePin : null}
-              onSelectPin={(num) => setActivePin(num)}
-              selectedPinLabels={q.format === 'labelling' ? currentMapAnswer : undefined}
-            />
+        {/* Unified Question Card: Question Prompt Directly ON TOP of the Picture Diagram */}
+        <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+          <div className="p-5 sm:p-6 bg-gradient-to-r from-slate-50 via-white to-emerald-50/40 border-b border-slate-200 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+              <span className="font-semibold text-slate-700">{q.topicTitle}</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-semibold text-emerald-700">{FORMAT_LABELS[q.format]}</span>
+            </div>
+            <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900 leading-snug">
+              {q.prompt}
+            </h2>
           </div>
 
-          <div className="lg:col-span-6 bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-5">
-            <div className="space-y-1.5">
-              <div className="flex items-center gap-2 text-xs text-slate-500">
-                <span>{q.topicTitle}</span>
-                <span aria-hidden="true">·</span>
-                <span className="font-semibold text-slate-700">{FORMAT_LABELS[q.format]}</span>
-              </div>
-              <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900 leading-snug">
-                {q.prompt}
-              </h2>
+          <div className="p-5 sm:p-6 grid lg:grid-cols-12 gap-6 items-start">
+            <div className="lg:col-span-6">
+              <DiagramRenderer
+                diagram={q.diagram}
+                activePinNumber={q.format === 'labelling' ? activePin : null}
+                onSelectPin={(num) => setActivePin(num)}
+                selectedPinLabels={q.format === 'labelling' ? currentMapAnswer : undefined}
+              />
             </div>
+
+            <div className="lg:col-span-6 space-y-5">
 
             {/* Format 1: Multiple Choice */}
             {q.format === 'mcq' && q.options && (
@@ -696,6 +953,7 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
           </div>
         </div>
       </div>
+      </div>
     );
   }
 
@@ -707,13 +965,13 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
       <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div className="space-y-2">
           <p className="text-xs font-semibold text-emerald-700 uppercase tracking-wider">
-            {resultData.isRetry ? 'Second-Chance Practice Complete' : `${section} Quiz Graded`}
+            {resultData.isRetry ? 'Second-Chance Practice Complete' : `${section} Quiz Marks`}
           </p>
           <h1 className="font-display text-3xl sm:text-4xl font-bold text-slate-900 tabular-nums">
-            {resultData.score} / {resultData.total} ({resultData.percentage}%)
+            Marks: {resultData.score} / {resultData.total} ({resultData.percentage}%)
           </h1>
           <p className="text-sm text-slate-600">
-            Completed in {formatTimer(resultData.elapsedSeconds)} ·{' '}
+            Time taken: <span className="font-mono font-semibold text-slate-900">{formatTimer(resultData.elapsedSeconds)}</span> ·{' '}
             {resultData.wrongQuestionIds.length === 0
               ? 'Perfect score — zero wrong answers!'
               : `${resultData.wrongQuestionIds.length} answer${resultData.wrongQuestionIds.length > 1 ? 's' : ''} need review below.`}
@@ -741,11 +999,13 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
           </button>
           <button
             type="button"
-            onClick={onOpenRankings}
+            onClick={() =>
+              onOpenRankings(topicId !== 'all' ? 'topic' : section, topicId !== 'all' ? topicId : undefined)
+            }
             className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold flex items-center gap-2 cursor-pointer whitespace-nowrap"
           >
             <Trophy className="w-4 h-4" />
-            <span>View Rankings</span>
+            <span>View Topic Ranking</span>
           </button>
         </div>
       </div>
@@ -764,7 +1024,16 @@ export const QuizArena: React.FC<QuizArenaProps> = ({
             }`}
           >
             <div className="md:col-span-4">
-              <DiagramRenderer diagram={item.diagram} />
+              <DiagramRenderer
+                diagram={item.diagram}
+                selectedPinLabels={
+                  item.format === 'labelling' && item.diagram.pins
+                    ? Object.fromEntries(
+                        item.diagram.pins.map((p) => [String(p.number), p.correctLabel]),
+                      )
+                    : undefined
+                }
+              />
             </div>
 
             <div className="md:col-span-8 space-y-3">
