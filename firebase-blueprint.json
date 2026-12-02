@@ -234,6 +234,68 @@
         "updatedBy",
         "updatedAt"
       ]
+    },
+    "DirectoryUser": {
+      "title": "DirectoryUser",
+      "description": "Public non-PII user directory entry used for finding classmates and teachers by name, class, or friend code.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "className": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "role": { "type": "string", "enum": ["student", "teacher"] },
+        "friendCode": { "type": "string", "minLength": 4, "maxLength": 12, "pattern": "^[A-Z0-9]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "className", "role", "friendCode", "updatedAt"]
+    },
+    "Friendship": {
+      "title": "Friendship",
+      "description": "Friend request or accepted friendship between two authenticated studio users, keyed deterministically by uid1_uid2.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 3, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid1": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid2": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid1Name": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "uid1Class": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "uid2Name": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "uid2Class": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "requesterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["pending", "accepted"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid1", "uid2", "uid1Name", "uid1Class", "uid2Name", "uid2Class", "requesterId", "status", "createdAt", "updatedAt"]
+    },
+    "ChatThread": {
+      "title": "ChatThread",
+      "description": "Direct chat thread metadata between two accepted friends.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 3, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid1": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid2": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lastMessage": { "type": "string", "maxLength": 500 },
+        "lastSenderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid1", "uid2", "lastMessage", "lastSenderId", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Individual chat message sent between two accepted friends inside a chat thread.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "uid1": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid2": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "text": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "senderName", "uid1", "uid2", "text", "createdAt"]
     }
   },
   "firestore": {
@@ -256,6 +318,22 @@
     "/questionBank/{questionId}": {
       "schema": { "$ref": "#/entities/QuestionEntry" },
       "description": "Teacher-modified built-in questions and custom teacher-created syllabus questions."
+    },
+    "/directory/{userId}": {
+      "schema": { "$ref": "#/entities/DirectoryUser" },
+      "description": "Non-PII directory profiles allowing students and teachers to search and add friends."
+    },
+    "/friendships/{pairId}": {
+      "schema": { "$ref": "#/entities/Friendship" },
+      "description": "Pending friend requests and accepted friendships between two studio users."
+    },
+    "/chats/{pairId}": {
+      "schema": { "$ref": "#/entities/ChatThread" },
+      "description": "Direct messaging thread metadata between two accepted friends."
+    },
+    "/chats/{pairId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Individual messages within an accepted-friends chat thread."
     }
   }
 }

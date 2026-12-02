@@ -1,19 +1,21 @@
 import React, { useEffect, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
-import { BookOpen, Box, Lock, LogOut, ShieldCheck, Timer, Trophy } from 'lucide-react';
+import { BookOpen, Box, Lock, LogOut, MessageCircle, ShieldCheck, Timer, Trophy } from 'lucide-react';
 import { AdminPanel } from './components/AdminPanel.tsx';
 import { AuthGate } from './components/AuthGate.tsx';
 import { Bio3DViewer } from './components/Bio3DViewer.tsx';
+import { FriendsChatHub } from './components/FriendsChatHub.tsx';
 import { QuizArena } from './components/QuizArena.tsx';
 import { RankingsBoard } from './components/RankingsBoard.tsx';
 import { StudyHub } from './components/StudyHub.tsx';
 import { auth, db } from './firebase.ts';
 import { DEFAULT_APP_SETTINGS, fetchAppSettings } from './services/adminService.ts';
 import { loadSessionProfile, logoutStudent, markTopicNotesRead } from './services/authService.ts';
-import type { AppSettings, Bio3DModelId, ScienceSection, StudentProfile } from './types.ts';
+import { subscribeMyFriendships, syncDirectoryProfile } from './services/friendsChatService.ts';
+import type { AppSettings, Bio3DModelId, Friendship, ScienceSection, StudentProfile } from './types.ts';
 
-type StudioTab = 'study' | 'bio3d' | 'quiz' | 'rankings' | 'admin';
+type StudioTab = 'study' | 'bio3d' | 'quiz' | 'rankings' | 'friends' | 'admin';
 
 class StudioErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -58,6 +60,7 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [student, setStudent] = useState<StudentProfile | null>(null);
   const [appSettings, setAppSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
+  const [friendships, setFriendships] = useState<Friendship[]>([]);
   const [activeTab, setActiveTab] = useState<StudioTab>('study');
 
   const [selectedBioModelId, setSelectedBioModelId] = useState<Bio3DModelId>('animal_cell');
@@ -130,6 +133,25 @@ export default function App() {
     return () => unsub();
   }, [student?.id]);
 
+  // Sync non-PII friend directory entry & listen to friend requests/friendships
+  useEffect(() => {
+    if (!student) {
+      setFriendships([]);
+      return;
+    }
+    void syncDirectoryProfile(student).catch(() => {
+      // Non-fatal if offline temporarily
+    });
+    const unsub = subscribeMyFriendships(
+      student.id,
+      (items) => setFriendships(items),
+      () => {
+        // Keep current friendships if listener errors
+      },
+    );
+    return () => unsub();
+  }, [student?.id, student?.name, student?.className]);
+
   if (!authReady) {
     return (
       <div className="min-h-screen flex items-center justify-center p-6">
@@ -196,11 +218,28 @@ export default function App() {
     setActiveTab('study');
   };
 
-  const navItems: { id: StudioTab; label: string; mobileLabel: string; icon: typeof BookOpen }[] = [
-    { id: 'study', label: 'Study Hub', mobileLabel: 'Study Hub', icon: BookOpen },
+  const pendingFriendRequests = friendships.filter(
+    (f) => f.status === 'pending' && f.requesterId !== student.id,
+  ).length;
+
+  const navItems: {
+    id: StudioTab;
+    label: string;
+    mobileLabel: string;
+    icon: typeof BookOpen;
+    badge?: number;
+  }[] = [
+    { id: 'study', label: 'Study Hub', mobileLabel: 'Study', icon: BookOpen },
     { id: 'bio3d', label: '3D Biology', mobileLabel: '3D Bio', icon: Box },
     { id: 'quiz', label: 'Quiz Arena', mobileLabel: 'Quiz', icon: Timer },
-    { id: 'rankings', label: 'Rankings', mobileLabel: 'Rankings', icon: Trophy },
+    { id: 'rankings', label: 'Rankings', mobileLabel: 'Ranks', icon: Trophy },
+    {
+      id: 'friends',
+      label: 'Friends & Chat',
+      mobileLabel: 'Friends',
+      icon: MessageCircle,
+      badge: pendingFriendRequests > 0 ? pendingFriendRequests : undefined,
+    },
     ...(isTeacher ? [{ id: 'admin' as StudioTab, label: 'Teacher Admin', mobileLabel: 'Admin', icon: ShieldCheck }] : []),
   ];
 
@@ -245,6 +284,11 @@ export default function App() {
                   >
                     <Icon className="w-4 h-4" />
                     <span>{item.label}</span>
+                    {item.badge && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-bold leading-none">
+                        {item.badge}
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -342,6 +386,13 @@ export default function App() {
             />
           )}
 
+          {activeTab === 'friends' && (
+            <FriendsChatHub
+              student={student}
+              friendships={friendships}
+            />
+          )}
+
           {activeTab === 'admin' && isTeacher && (
             <AdminPanel
               teacher={student}
@@ -356,7 +407,7 @@ export default function App() {
           aria-label="Mobile navigation"
           className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_20px_rgba(15,23,42,0.08)] pb-[env(safe-area-inset-bottom)]"
         >
-          <div className={`grid ${isTeacher ? 'grid-cols-5' : 'grid-cols-4'} max-w-lg mx-auto`}>
+          <div className={`grid ${isTeacher ? 'grid-cols-6' : 'grid-cols-5'} max-w-lg mx-auto`}>
             {navItems.map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.id;
@@ -382,8 +433,15 @@ export default function App() {
                       }`}
                     />
                   )}
-                  <Icon className="w-5 h-5 shrink-0" />
-                  <span className="text-[11px] leading-tight font-semibold whitespace-nowrap truncate max-w-full">
+                  <div className="relative">
+                    <Icon className="w-5 h-5 shrink-0" />
+                    {item.badge && (
+                      <span className="absolute -top-1.5 -right-2 px-1 min-w-[16px] h-4 rounded-full bg-amber-500 text-white text-[9px] font-bold flex items-center justify-center leading-none">
+                        {item.badge}
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-[10px] leading-tight font-semibold whitespace-nowrap truncate max-w-full">
                     {item.mobileLabel}
                   </span>
                 </button>

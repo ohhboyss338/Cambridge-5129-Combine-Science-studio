@@ -182,3 +182,48 @@ export interface RankingEntry {
   chemistryAvg?: number | null;
   physicsAvg?: number | null;
 }
+
+export interface DirectoryUser {
+  uid: string;
+  name: string;
+  className: string;
+  role: UserRole;
+  friendCode: string;
+  updatedAt: string;
+}
+
+export type FriendshipStatus = 'pending' | 'accepted';
+
+export interface Friendship {
+  id: string;
+  uid1: string;
+  uid2: string;
+  uid1Name: string;
+  uid1Class: string;
+  uid2Name: string;
+  uid2Class: string;
+  requesterId: string;
+  status: FriendshipStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ChatThread {
+  id: string;
+  uid1: string;
+  uid2: string;
+  lastMessage: string;
+  lastSenderId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  senderId: string;
+  senderName: string;
+  uid1: string;
+  uid2: string;
+  text: string;
+  createdAt: string;
+}
